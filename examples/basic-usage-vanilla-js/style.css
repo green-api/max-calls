@@ -1,0 +1,37 @@
+#incomingCallInfo {
+    margin: 8px 0;
+    min-height: 1.2em;
+}
+
+#initBtns {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+#initBtns button {
+    min-width: 100px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    color: #e8e8e8;
+}
+
+#initBtns button:first-of-type {
+    background: #11911d;
+}
+
+#initBtns button:first-of-type:hover {
+    background: #11a41e;
+    color: #fff;
+}
+
+#initBtns button:last-of-type {
+    background: #c53c3c;
+}
+
+#initBtns button:last-of-type:hover {
+    background: #e34242;
+    color: #fff;
+}

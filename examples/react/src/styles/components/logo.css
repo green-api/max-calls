@@ -1,0 +1,22 @@
+.logo-wrapper {
+  display: flex;
+  align-items: center;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: background-color 0.18s ease;
+}
+
+.logo:hover {
+  background: var(--surface-sunken);
+}
+
+.logo img,
+.logo svg {
+  display: block;
+  height: 28px;
+}
