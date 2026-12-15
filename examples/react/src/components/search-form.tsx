@@ -2,14 +2,14 @@ import { ChangeEvent, useEffect, useState } from 'react';
 
 import { Input, Flex } from 'antd';
 
-import { GetContactsResponse } from 'common';
+import { Contact } from 'common';
 
 const SearchForm = ({
   list,
   onSearch,
 }: {
-  list: GetContactsResponse;
-  onSearch: (list: GetContactsResponse) => void;
+  list: Contact[];
+  onSearch: (list: Contact[]) => void;
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
 

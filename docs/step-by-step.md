@@ -498,8 +498,10 @@ Two things to get right, both of them in
 A call carries a `wid` — the chat id of the peer, `12345678`, or of the group chat the call
 is in, `-123456789012345`. `info.name` is usually empty.
 
-`getContacts` returns the chat id of a person as `id` and, when it is known, the number as
-`phone`, so a contact is matched on `id` — which is how
+`getContacts` returns the chat id of a person as `chatId` and, when it is known, the number as
+`phoneNumber`, a number. [`src/common/contacts.ts`](../examples/react/src/common/contacts.ts)
+turns that answer into the contact the example keeps — `id` and `phone`, digits as text — and
+a contact is matched on `id`, which is how
 [`src/pages/call.tsx`](../examples/react/src/pages/call.tsx) puts a name to a caller that
 arrived as bare digits. The address model itself is in
 [`src/common/address.ts`](../examples/react/src/common/address.ts): a number and a chat id are

@@ -57,6 +57,9 @@ it, sign in with the credentials from the [control panel](https://console.green-
 and the instance must already be authorized there by scanning the QR code — this library
 deals with calls only.
 
+The example takes the library from the repository it lives in, so it needs the whole
+repository: the `examples/react` folder copied on its own does not build.
+
 ### How it is put together
 
 The parts worth reading first, in the order a call goes through them:

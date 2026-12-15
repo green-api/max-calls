@@ -4,14 +4,7 @@ import { Phone } from '@mui/icons-material';
 import { Button, List } from 'antd';
 import { useNavigate } from 'react-router-dom';
 
-import {
-  CHAT_ID,
-  Contact,
-  GetContactsResponse,
-  formatAddress,
-  phoneAddress,
-  pickAddress,
-} from 'common';
+import { CHAT_ID, Contact, formatAddress, phoneAddress, pickAddress } from 'common';
 import { notifyError } from 'components/notify-error';
 import PeerAvatar from 'components/peer-avatar';
 import SearchForm from 'components/search-form';
@@ -30,7 +23,7 @@ import { VIDEO_BRIDGE, getClient, getConnection } from 'voip';
  * search effect, which writes its result back into this component's state — a render loop
  * for as long as the query has no data.
  */
-const NO_CONTACTS: GetContactsResponse = [];
+const NO_CONTACTS: Contact[] = [];
 
 /** The saved name, or the pushname. Undefined for a contact that carries neither. */
 const nameOf = (contact: { contactName?: string; name?: string }): string | undefined =>
@@ -80,7 +73,7 @@ const ContactsList: FC = () => {
     }
   };
 
-  const handleSearch = useCallback((filteredList: GetContactsResponse) => {
+  const handleSearch = useCallback((filteredList: Contact[]) => {
     setSearchResult(filteredList);
   }, []);
 

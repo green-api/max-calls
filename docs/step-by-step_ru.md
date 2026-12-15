@@ -500,9 +500,11 @@ stream.getAudioTracks().forEach((track) => { track.enabled = false; });
 Звонок несёт `wid` — chatId собеседника, `12345678`, либо группового чата, в котором идёт
 звонок, `-123456789012345`. Поле `info.name` обычно пустое.
 
-`getContacts` возвращает chatId человека в `id` и, когда он известен, номер в `phone`, поэтому
-контакт находится по `id` — так [`src/pages/call.tsx`](../examples/react/src/pages/call.tsx) и
-подставляет имя звонящему, приехавшему голыми цифрами. Сама модель адреса — в
+`getContacts` возвращает chatId человека в `chatId` и, когда он известен, номер в `phoneNumber`,
+числом. [`src/common/contacts.ts`](../examples/react/src/common/contacts.ts) приводит этот ответ
+к контакту, с которым работает пример, — `id` и `phone`, цифры строкой, — и контакт находится по
+`id`: так [`src/pages/call.tsx`](../examples/react/src/pages/call.tsx) и подставляет имя
+звонящему, приехавшему голыми цифрами. Сама модель адреса — в
 [`src/common/address.ts`](../examples/react/src/common/address.ts): номер и chatId это
 альтернативы, набирается ровно один из них, а номер разбирается относительно своей страны, а
 не склеивается с кодом — иначе межгородская восьмёрка или британский `0` уедут в набираемый

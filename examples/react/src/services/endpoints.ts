@@ -1,9 +1,11 @@
 import {
+  Contact,
   GetAvatarResponse,
   GetContactsResponse,
   GetStateInstanceResponse,
   GetAccountSettingsResponse,
   RequestParams,
+  toContacts,
 } from 'common';
 import { baseAPI } from 'services/api-service';
 
@@ -14,10 +16,11 @@ export const endpoints = baseAPI.injectEndpoints({
         url: `${apiUrl}/waInstance${idInstance}/getStateInstance/${apiTokenInstance}`,
       }),
     }),
-    getContacts: builder.query<GetContactsResponse, RequestParams>({
+    getContacts: builder.query<Contact[], RequestParams>({
       query: ({ idInstance, apiTokenInstance, apiUrl }) => ({
         url: `${apiUrl}/waInstance${idInstance}/getContacts/${apiTokenInstance}`,
       }),
+      transformResponse: (response: GetContactsResponse) => toContacts(response),
     }),
     getAccountSettings: builder.query<GetAccountSettingsResponse, RequestParams>({
       query: ({ idInstance, apiTokenInstance, apiUrl }) => ({

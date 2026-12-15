@@ -33,6 +33,19 @@ const AuthForm: FC = () => {
 
           return;
 
+        // A suspended account is still signed in: what is restricted is sending to new chats.
+        case StateInstanceEnum.Suspended:
+          setCredentials(values);
+
+          navigate(Routes.MAIN);
+
+          return notification.warning({
+            message: 'Warning',
+            description:
+              'This account is suspended: sending is restricted, calls may be limited too',
+            duration: 6,
+          });
+
         case StateInstanceEnum.Blocked:
           return notification.warning({
             message: 'Warning',
@@ -59,6 +72,13 @@ const AuthForm: FC = () => {
             message: 'Warning',
             description:
               'Sending messages from this account is partially or fully suspended because of spam activity',
+            duration: 4,
+          });
+
+        default:
+          return notification.warning({
+            message: 'Warning',
+            description: `This account cannot be used for calls now, its state is ${data.stateInstance}`,
             duration: 4,
           });
       }

@@ -16,11 +16,33 @@ export enum StateInstanceEnum {
   Starting = 'starting',
   YellowCard = 'yellowCard',
   PendingCode = 'pendingCode',
+  Suspended = 'suspended',
 }
 
+/**
+ * A contact as getContacts answers it.
+ *
+ * The chat id comes as `chatId` and the phone number as `phoneNumber`, a number; `id` and
+ * `phone` are the same two fields under their other names, and either pair is accepted.
+ */
+export interface ContactResponse {
+  chatId?: string;
+  id?: string;
+  name?: string;
+  contactName?: string;
+  type: 'user' | 'group';
+  /** `79001234567` when the number is known; absent, empty or 0 when it is not. */
+  phoneNumber?: number | string;
+  phone?: number | string;
+}
+
+export type GetContactsResponse = ContactResponse[];
+
+/** A contact as the application keeps it: see `toContacts`. */
 export interface Contact {
+  /** The chat id — every contact has one. */
   id: string;
-  name: string;
+  name?: string;
   contactName?: string;
   type: 'user' | 'group';
   /**
@@ -31,8 +53,6 @@ export interface Contact {
    */
   phone?: string;
 }
-
-export type GetContactsResponse = Contact[];
 
 export interface GetAccountSettingsResponse {
   avatar: string;
