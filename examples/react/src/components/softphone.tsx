@@ -1,6 +1,6 @@
 import { FC, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Backspace, Phone } from '@mui/icons-material';
+import { Backspace, Phone, Videocam } from '@mui/icons-material';
 import { Button, Segmented, Select } from 'antd';
 import { AsYouType, CountryCode } from 'libphonenumber-js';
 import { useNavigate } from 'react-router-dom';
@@ -24,7 +24,7 @@ import { useGetAccountSettingsQuery } from 'services/endpoints';
 import { selectActivePeer, selectAddressing } from 'store/slices/call-slice';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/components/softphone.css';
-import { getClient, getConnection } from 'voip';
+import { VIDEO_BRIDGE, getClient, getConnection } from 'voip';
 
 /** The keypad, in the order a phone has always had it. */
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
@@ -210,7 +210,7 @@ const Softphone: FC = () => {
     );
   const erase = () => edit((current) => current.slice(0, -1));
 
-  const onCall = async () => {
+  const onCall = async (video = false) => {
     if (!digits || dialling) {
       return;
     }
@@ -219,8 +219,10 @@ const Softphone: FC = () => {
 
     try {
       // Signalling first, bridge second: an offer without a call on the server is refused.
-      await getClient().dial(toDialTarget(addressing, digits));
-      await getConnection()?.startAudioBridge();
+      // A video call starts with the camera on: the server is told in the dial, and the
+      // bridge opens the camera as it comes up.
+      await getClient().dial(toDialTarget(addressing, digits), { video });
+      await getConnection()?.startBridge({ ...VIDEO_BRIDGE, camera: video });
 
       setHasActiveCall(true);
       navigate(`/call/${credentials.idInstance}`);
@@ -326,35 +328,47 @@ const Softphone: FC = () => {
         })}
       </div>
 
-      <Button
-        className={`softphone__call ${denied ? 'softphone__call--denied' : ''}`}
-        type="primary"
-        shape="circle"
-        onClick={onCall}
-        loading={dialling}
-        disabled={!digits}
-        aria-label="Call"
-        icon={
-          <>
-            <Phone sx={{ fontSize: 26 }} />
-            {denied && (
-              <svg
-                className="softphone__call-slash"
-                width="40"
-                height="40"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <line x1="4" y1="20" x2="20" y2="4" />
-              </svg>
-            )}
-          </>
-        }
-      />
+      <div className="softphone__actions">
+        <Button
+          className={`softphone__call ${denied ? 'softphone__call--denied' : ''}`}
+          type="primary"
+          shape="circle"
+          onClick={() => onCall()}
+          loading={dialling}
+          disabled={!digits}
+          aria-label="Call"
+          icon={
+            <>
+              <Phone sx={{ fontSize: 26 }} />
+              {denied && (
+                <svg
+                  className="softphone__call-slash"
+                  width="40"
+                  height="40"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <line x1="4" y1="20" x2="20" y2="4" />
+                </svg>
+              )}
+            </>
+          }
+        />
+        {/* The same call with the camera on from the start. Smaller than the call button: it is
+          the less common of the two, and two equal discs would make every call a decision. */}
+        <Button
+          className="softphone__video"
+          shape="circle"
+          onClick={() => onCall(true)}
+          disabled={!digits || dialling}
+          aria-label="Video call"
+          icon={<Videocam sx={{ fontSize: 22 }} />}
+        />
+      </div>
     </div>
   );
 };

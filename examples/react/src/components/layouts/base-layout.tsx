@@ -1,6 +1,6 @@
 import { FC, useEffect, useState } from 'react';
 
-import { CallInfo, CallState } from '@green-api/whatsapp-api-calls-client-js';
+import { CallInfo, CallState } from '@green-api/max-api-calls-client-js';
 import { Layout } from 'antd';
 import { Outlet, useNavigate } from 'react-router-dom';
 
@@ -12,7 +12,7 @@ import { useActions } from 'hooks/useActions';
 import { useCallsConnection } from 'hooks/useCallsConnection';
 import { Routes } from 'router/routes';
 import { selectAuth, selectCredentials } from 'store/slices/user-slice';
-import { getClient } from 'voip';
+import { VIDEO_BRIDGE, getClient } from 'voip';
 
 const BaseLayout: FC = () => {
   const { idInstance, apiTokenInstance, apiUrl } = useAppSelector(selectCredentials);
@@ -61,14 +61,15 @@ const BaseLayout: FC = () => {
     };
   }, [connection]);
 
-  // Answering is two steps: accept tells the server, and the audio bridge is what actually
-  // carries the sound. Signalling comes first — an offer without a call is refused.
+  // Answering is two steps: accept tells the server, and the bridge is what actually carries
+  // the sound. Signalling comes first — an offer without a call is refused. The camera stays
+  // off whatever the caller started with: it is turned on from the call screen.
   const onAccept = async () => {
     setIncoming(null);
 
     try {
       await getClient().accept();
-      await connection?.startAudioBridge();
+      await connection?.startBridge(VIDEO_BRIDGE);
 
       setHasActiveCall(true);
       navigate(`/call/${idInstance}`);

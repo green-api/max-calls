@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { CallsConnection } from '@green-api/whatsapp-api-calls-client-js';
+import { CallsConnection } from '@green-api/max-api-calls-client-js';
 
 import { getConnection, onConnectionChange } from 'voip';
 

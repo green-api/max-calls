@@ -7,13 +7,13 @@
 * [The free resources to help you understand JavaScript better](#The-free-resources-to-help-you-understand-JavaScript-better )
 * [Configuring browser environment](#Configuring-browser-environment)
 * [Setting up Green-API instance ](#Setting-up-Green-API-instance)
-* [Creating the Main File: Integrating WhatsApp Voice Calls](#creating-the-main-file-integrating-whatsapp-voice-calls)
+* [Creating the Main File: Integrating MAX Voice Calls](#creating-the-main-file-integrating-max-voice-calls)
 * [The same thing in the React client](#the-same-thing-in-the-react-client)
 * [Conclusion](#Conclusion)
 
 ## Introduction  
 
-If you are reading this, you probably want to know how to integrate voice calls through WhatsApp using the `whatsapp-api-calls-client-js` library. Great! You've come to the right place. In this guide, you'll learn:
+If you are reading this, you probably want to know how to integrate voice calls through MAX using the `max-api-calls-client-js` library. Great! You've come to the right place. In this guide, you'll learn:
 
 * How to start integrating voice calls from scratch.
 * And much more.
@@ -22,7 +22,7 @@ This guide will also cover topics such as common errors and how to resolve them,
 
 ## The free resources to help you understand JavaScript better  
 
-Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `whatsapp-api-calls-client-js`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
+Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `max-api-calls-client-js`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
 
 If you're not familiar with JavaScript but would like to learn, here are a few resources to get you started:  
 
@@ -37,7 +37,7 @@ Choose a resource, learn some JavaScript, and once you feel confident enough, co
 
 ## Configuring browser environment  
 
-Before you begin integrating WhatsApp voice calls, it's essential to set up a proper development environment. In this section, we’ll cover how to set up a simple web server using Vite. We'll also explore how to use React with Vite as an alternative setup.
+Before you begin integrating MAX voice calls, it's essential to set up a proper development environment. In this section, we’ll cover how to set up a simple web server using Vite. We'll also explore how to use React with Vite as an alternative setup.
 
 **Note:** If you are already familiar with setting up a development environment using Vite or React, feel free to skip this section and move on to the next step.
 
@@ -264,7 +264,7 @@ By following these steps, you can either set up a simple, framework-less web app
 
 ### Creating your instance  
 
-Now that you have configured the browser environment and installed `whatsapp-api-calls-client.js`, you're almost ready to start writing code! The next step is to create a Green API instance on the GreenAPI website.
+Now that you have configured the browser environment and installed `max-api-calls-client.js`, you're almost ready to start writing code! The next step is to create a Green API instance on the GreenAPI website.
 
 Creating an instance is straightforward. The steps are as follows:
 
@@ -291,16 +291,16 @@ It's crucial to keep your instance token secure. Do not hard-code the token in y
 
 Be aware that GreenAPI may impose certain rate limits on the number of requests you can make within a specific timeframe. Exceeding these limits could result in temporary or permanent suspension of your API access. Always refer to the official documentation to understand these limitations.  
 
-## Creating the Main File: Integrating WhatsApp Voice Calls  
+## Creating the Main File: Integrating MAX Voice Calls  
 
-In this section, we'll guide you through the process of creating the main file for your WhatsApp voice call integration. The library has two parts: `GreenApiVoipClient` wraps the REST methods (dial, accept, reject, hang up), and `CallsConnection` — created by `connectCalls()` — keeps a WebSocket to the server, reports the call state, and carries the WebRTC audio. By the end of this guide, you'll have a working example that can manage WhatsApp voice calls effectively.
+In this section, we'll guide you through the process of creating the main file for your MAX voice call integration. The library has two parts: `GreenApiVoipClient` wraps the REST methods (dial, accept, reject, hang up), and `CallsConnection` — created by `connectCalls()` — keeps a WebSocket to the server, reports the call state, and carries the WebRTC audio. By the end of this guide, you'll have a working example that can manage MAX voice calls effectively.
 
 #### Step 1: Setting Up the Basic Structure  
 
 First, let's create a new JavaScript file, `main.js` (or `main.ts` if you're using TypeScript), which will serve as the entry point for our integration.
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 
 // Replace with your actual instance details
 const client = new GreenApiVoipClient({
@@ -339,7 +339,7 @@ calls.addEventListener('state', (event) => {
 
 ##### 2. **Incoming Call**  
 
-When an incoming call arrives, the `incoming-call` event fires once with the call info: `id`, `wid` (WhatsApp ID of the caller) and `name`. Accepting is a REST call, and the audio bridge is started afterwards — in this order (see Step 3 for why).
+When an incoming call arrives, the `incoming-call` event fires once with the call info: `id`, `wid` (the caller's id in MAX) and `name`. Accepting is a REST call, and the audio bridge is started afterwards — in this order (see Step 3 for why).
 
 ```javascript
 calls.addEventListener('incoming-call', async (event) => {
@@ -378,10 +378,10 @@ calls.addEventListener('remote-stream-ready', (event) => {
 
 The `end-call` event fires when a call that was in progress is over. `event.detail.reason` says whose decision it was:
 
-* `call-ended` — the server ended the call: the other party hung up, a timeout expired, the call was answered on another device, and so on;
+* `call-ended` — the server ended the call: the other party hung up or declined, nobody answered, and so on;
 * `connection-lost` — our WebSocket dropped during the call and could not be resumed.
 
-For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `hangup`, `timeout`, `accepted_elsewhere` (the call was answered on another device of the same account, e.g. the phone), `rejected_elsewhere`, `no-media`, `connect-timeout`, `instance-gone`, `rejected:<reason>`. The vocabulary is open: show an unknown word as is rather than dropping it. `cause` is absent when the server gave no reason and always absent for `connection-lost`.
+For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `HUNGUP` (a party hung up), `REJECTED` (the call was declined), `CANCELED` (the caller gave up before an answer), `MISSED` (nobody answered), `BUSY`. The vocabulary is open: show an unknown word as is rather than dropping it. `describeCallEnd(cause)` from the library turns the word into a short phrase for a person. `cause` is absent when the server gave no reason and always absent for `connection-lost`.
 
 ```javascript
 calls.addEventListener('end-call', (event) => {
@@ -389,10 +389,10 @@ calls.addEventListener('end-call', (event) => {
 
   if (reason === 'connection-lost') {
     console.log('Call ended: connection to the server was lost.');
-  } else if (cause === 'accepted_elsewhere') {
-    console.log('Call was answered on another device.');
-  } else if (cause === 'timeout') {
-    console.log('Call ended due to timeout.');
+  } else if (cause === 'REJECTED') {
+    console.log('Call was declined.');
+  } else if (cause === 'MISSED') {
+    console.log('Nobody answered.');
   } else {
     console.log('Call ended.', cause ? `Cause: ${cause}` : '');
   }
@@ -419,7 +419,7 @@ try {
 }
 ```
 
-The order matters: the browser audio leg on the server belongs to a call, so an offer without a call is rejected (`no active call`), and `startAudioBridge()` resolves only when the server has answered. A failed bridge does not cancel the call — the server keeps it, and you can call `startAudioBridge()` again (the same way you reattach audio after a page reload: if `calls.state.state` is `out-call`/`on-call` and `calls.hasAudioBridge` is `false`, just start the bridge, without a new `dial`/`accept`).
+The order matters: the audio bridge belongs to a call, so an offer without a call is rejected (`no active call`), and `startAudioBridge()` resolves only when the server has answered. A failed bridge does not cancel the call — the server keeps it, and you can call `startAudioBridge()` again (the same way you reattach audio after a page reload: if `calls.state.state` is `out-call`/`on-call` and `calls.hasAudioBridge` is `false`, just start the bridge, without a new `dial`/`accept`).
 
 #### Step 4: Ending or Rejecting a Call  
 
@@ -509,7 +509,7 @@ the UK survives into the dialled address and reaches someone else.
 
 ### Conclusion  
 
-In this guide, we covered the creation of the main file for your WhatsApp voice call integration using `GreenApiVoipClient` and `CallsConnection`. By handling key events such as incoming calls, remote streams, call states and the end of a call with its cause, you can effectively manage the lifecycle of WhatsApp calls within your application. This setup provides a solid foundation for further customization and integration of additional features as needed.
+In this guide, we covered the creation of the main file for your MAX voice call integration using `GreenApiVoipClient` and `CallsConnection`. By handling key events such as incoming calls, remote streams, call states and the end of a call with its cause, you can effectively manage the lifecycle of MAX calls within your application. This setup provides a solid foundation for further customization and integration of additional features as needed.
 
 Feel free to expand on this example by adding user interface elements, error handling, and any other custom logic required for your specific use case.  
 

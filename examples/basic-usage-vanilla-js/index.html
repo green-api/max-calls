@@ -20,6 +20,9 @@
       }
       .row { margin-bottom: 6px; }
       .hint { color: #666; font-size: 0.9em; margin: 0 0 8px; }
+      #videoRow { margin-top: 8px; }
+      #videoRow video { background: #111; height: 180px; margin-right: 8px; vertical-align: top; }
+      #localVideo { height: 90px !important; }
     </style>
   </head>
   <body>
@@ -51,6 +54,7 @@
         </label><input type="text" id="dialTarget" placeholder="12345678 or -123456789012345">
         <button id="dialButton">Dial</button>
       </div>
+      <div class="row"><label><input type="checkbox" id="dialVideo"> Video call</label></div>
       <p class="hint">A chatId is sent as it is: a chat (12345678) or a group chat (-123456789012345). A phone number is sent as 79991234567@c.us.</p>
     </fieldset>
 
@@ -65,7 +69,13 @@
       <legend>Current call</legend>
       <button id="connectMediaButton" style="display: none;">Join the call audio</button>
       <button id="hangUpButton">Hang up</button>
+      <button id="cameraButton" style="display: none;">Camera on</button>
+      <button id="acceptVideoButton" style="display: none;">Show the peer's video</button>
       <audio id="remoteAudio" autoplay playsinline></audio>
+      <div id="videoRow" style="display: none;">
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <video id="localVideo" autoplay playsinline muted></video>
+      </div>
     </fieldset>
 
     <fieldset>

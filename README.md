@@ -1,4 +1,4 @@
-# whatsapp-api-calls-client Library for JavaScript
+# max-api-calls-client Library for JavaScript
 
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -16,7 +16,7 @@
 
 - [Документация на русском языке](./docs/README_ru.md)
 
-This library lets a JavaScript or TypeScript application place and receive WhatsApp voice
+This library lets a JavaScript or TypeScript application place and receive MAX voice
 calls through the API service [green-api.com](https://green-api.com/en/). It talks to the
 calls API over a WebSocket and carries the audio over WebRTC, so it runs in the browser with
 nothing to install alongside it. To use it you need an `ID_INSTANCE` and an
@@ -93,11 +93,11 @@ get it wrong:
 The library works both in a bundled app and in a plain browser page.
 
 ```shell
-npm i @green-api/whatsapp-api-calls-client-js
+npm i @green-api/max-api-calls-client-js
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 ```
 
 ## Using it
@@ -109,7 +109,7 @@ reports the call state, announces incoming calls, and carries the WebRTC audio.
 ### Opening the connection
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',
@@ -172,7 +172,7 @@ await client.reject(); // an incoming one
 calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (the server ended it) or 'connection-lost'
-  // cause: the server's own word — 'hangup', 'timeout', 'accepted_elsewhere', …
+  // cause: the server's own word — 'HUNGUP', 'REJECTED', 'MISSED', 'BUSY', …
   console.log('Call ended.', cause ?? '');
 });
 ```

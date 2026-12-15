@@ -1,8 +1,18 @@
 import {
+  BridgeOptions,
   CallsConnection,
   GreenApiVoipClient,
   GreenApiVoipClientOptions,
-} from '@green-api/whatsapp-api-calls-client-js';
+} from '@green-api/max-api-calls-client-js';
+
+/**
+ * How every bridge of this app is raised: with video.
+ *
+ * It costs nothing while no camera is on, and it is what lets the camera be turned on, or the
+ * peer's video be shown, in the middle of a call: a bridge raised for audio alone would have
+ * to be raised again for that, and the call would go silent while it was.
+ */
+export const VIDEO_BRIDGE: BridgeOptions = { video: true };
 
 /**
  * The client and the calls connection for the whole app.
@@ -135,6 +145,64 @@ export function setMicrophoneMuted(muted: boolean): boolean {
   return microphoneMuted;
 }
 
+export interface CameraState {
+  /** Whether the bridge that is up can carry video at all. */
+  available: boolean;
+  on: boolean;
+}
+
+export function getCameraState(): CameraState {
+  return { available: Boolean(connection?.hasVideoBridge), on: Boolean(connection?.cameraOn) };
+}
+
+const cameraListeners = new Set<(state: CameraState) => void>();
+
+/** Subscribes to camera changes; returns the unsubscribe. */
+export function onCameraChange(listener: (state: CameraState) => void): () => void {
+  cameraListeners.add(listener);
+
+  return () => {
+    cameraListeners.delete(listener);
+  };
+}
+
+function publishCamera(): void {
+  const state = getCameraState();
+
+  cameraListeners.forEach((listener) => listener(state));
+}
+
+/**
+ * Turns the camera on or off, and reports where it actually ended up.
+ *
+ * The camera is two things at once: the picture, which the bridge sends, and the word to the
+ * call that the camera is on, without which the peer is never shown the picture. On the way
+ * on the picture goes first, so that the call's first request for a frame finds one; on the
+ * way off the picture stops first, so that nothing is sent a moment longer than was meant.
+ */
+export async function setCameraOn(on: boolean): Promise<boolean> {
+  const target = connection;
+  const api = client;
+
+  if (!target || !api) {
+    return false;
+  }
+
+  try {
+    if (on) {
+      await target.startCamera();
+      await api.startVideo();
+    } else {
+      await target.stopCamera();
+      await api.stopVideo();
+    }
+  } finally {
+    publishCamera();
+  }
+
+  return target.cameraOn;
+}
+
 /**
  * Every remembered value is guarded by `target === connection`.
  *
@@ -161,6 +229,7 @@ function rememberStatus(target: CallsConnection): void {
     // no event of its own. Saying so here is what stops the control offering to mute a
     // microphone that is no longer running.
     publishMicrophone();
+    publishCamera();
   });
 }
 
@@ -176,12 +245,25 @@ function rememberStreams(target: CallsConnection): void {
         track.enabled = !microphoneMuted;
       });
       publishMicrophone();
+      // The same event says the camera went on or off: the stream is the same, its tracks
+      // are not.
+      publishCamera();
     }
   });
 
   target.addEventListener('remote-stream-ready', (event) => {
     if (target === connection) {
       remoteStream = (event as CustomEvent<MediaStream>).detail;
+    }
+  });
+
+  // The camera went away by itself — unplugged, or taken by another application. The call
+  // still shows it as on, and a peer looking at a frozen picture deserves better: the call
+  // is told, and the button goes back to offering the camera.
+  target.addEventListener('camera-ended', () => {
+    if (target === connection) {
+      void client?.stopVideo().catch(() => undefined);
+      publishCamera();
     }
   });
 
@@ -195,6 +277,7 @@ function rememberStreams(target: CallsConnection): void {
       remoteStream = null;
       microphoneMuted = false;
       publishMicrophone();
+      publishCamera();
     }
   });
 }
@@ -210,8 +293,7 @@ export function openVoip(options: GreenApiVoipClientOptions): CallsConnection {
 
   // Opening is idempotent on purpose. React runs an effect twice on mount in development,
   // and a re-render must not cost a socket: tearing the old one down while the new one is
-  // still connecting leaves the server with two sockets for one instance, and it keeps the
-  // wrong one.
+  // still connecting leaves two sockets open for one instance.
   if (connection && openedFor === key) {
     return connection;
   }

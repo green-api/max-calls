@@ -21,7 +21,7 @@ import { useGetContactsQuery } from 'services/endpoints';
 import { selectAddressing } from 'store/slices/call-slice';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/components/contact-list.css';
-import { getClient, getConnection } from 'voip';
+import { VIDEO_BRIDGE, getClient, getConnection } from 'voip';
 
 /**
  * One array to stand in for "no contacts yet", shared by every render.
@@ -67,7 +67,7 @@ const ContactsList: FC = () => {
   const callNow = async (contact: Contact) => {
     try {
       await getClient().dial(pickAddress(contact, addressing));
-      await getConnection()?.startAudioBridge();
+      await getConnection()?.startBridge(VIDEO_BRIDGE);
 
       setHasActiveCall(true);
       navigate(`/call/${credentials.idInstance}`);

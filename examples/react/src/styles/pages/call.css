@@ -181,3 +181,39 @@
   width: 100%;
   height: 100%;
 }
+
+/* The peer's picture, with our own camera as a small inset over its corner. */
+.call-card__video {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #111;
+}
+
+.call-card__video-remote {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.call-card__video-local {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: 28%;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: #111;
+}
+
+.call-card__video-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 14px;
+  color: var(--ink-muted);
+}

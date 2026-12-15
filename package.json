@@ -1,10 +1,10 @@
 {
-  "name": "@green-api/whatsapp-api-calls-client-js",
+  "name": "@green-api/max-api-calls-client-js",
   "version": "2.0.0",
-  "description": "Browser library for WhatsApp calls through GREEN-API",
+  "description": "Browser library for MAX calls through GREEN-API",
   "keywords": [
     "green-api",
-    "whatsapp",
+    "max",
     "calls",
     "voip",
     "webrtc"
@@ -13,7 +13,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/green-api/whatsapp-calls.git"
+    "url": "git+https://github.com/green-api/max-calls.git"
   },
   "type": "module",
   "main": "lib/build.js",

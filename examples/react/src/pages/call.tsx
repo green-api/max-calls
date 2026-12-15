@@ -1,7 +1,7 @@
 import { FC, useEffect, useMemo, useState } from 'react';
 
-import { CallState, describeCallEnd } from '@green-api/whatsapp-api-calls-client-js';
-import { CallEnd, Mic, MicOff } from '@mui/icons-material';
+import { CallState, describeCallEnd } from '@green-api/max-api-calls-client-js';
+import { CallEnd, Mic, MicOff, Videocam, VideocamOff } from '@mui/icons-material';
 import { Button, notification } from 'antd';
 import { Navigate } from 'react-router-dom';
 
@@ -19,7 +19,15 @@ import { useGetContactsQuery } from 'services/endpoints';
 import { selectHasActiveCall } from 'store/slices/call-slice';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/pages/call.css';
-import { getClient, getMicrophoneState, onMicrophoneChange, setMicrophoneMuted } from 'voip';
+import {
+  getCameraState,
+  getClient,
+  getMicrophoneState,
+  onCameraChange,
+  onMicrophoneChange,
+  setCameraOn,
+  setMicrophoneMuted,
+} from 'voip';
 import { startRingback } from 'voip/ringing';
 
 /** Initials only make sense for a name; a bare address gets the icon instead. */
@@ -33,6 +41,17 @@ const initialsOf = (label: string): string =>
         .join('')
         .toUpperCase();
 
+/**
+ * Puts a stream on a video element. The stream object stays the same for the whole call and
+ * gains or loses its video track, so it is set once and left alone: setting it again would
+ * restart the picture.
+ */
+const showStream = (node: HTMLVideoElement | null, stream: MediaStream | null): void => {
+  if (node && node.srcObject !== stream) {
+    node.srcObject = stream;
+  }
+};
+
 const Call: FC = () => {
   const { provideMediaRef, remoteMediaStream, localMediaStream } = useVoip();
   const hasActiveCall = useAppSelector(selectHasActiveCall);
@@ -43,6 +62,11 @@ const Call: FC = () => {
   // this screen — a reconnect replaces it mid-call — and a button that only remembers its
   // own clicks would go on claiming a mute that no longer holds.
   const [mic, setMic] = useState(getMicrophoneState);
+  const [camera, setCamera] = useState(getCameraState);
+  // From the state frame: whether this side takes the peer's video, and whether the peer has
+  // turned a camera on while it does not.
+  const [takesVideo, setTakesVideo] = useState(false);
+  const [videoRequested, setVideoRequested] = useState(false);
   const [status, setStatus] = useState('Connecting…');
   const [peerName, setPeerName] = useState('');
   const [peerChatId, setPeerChatId] = useState('');
@@ -90,6 +114,8 @@ const Call: FC = () => {
       setStatus(state.state === 'on-call' ? 'In call' : 'Ringing…');
       setPeerName(state.info?.name?.trim() ?? '');
       setPeerChatId(state.info?.wid ?? '');
+      setTakesVideo(Boolean(state.video));
+      setVideoRequested(Boolean(state.videoRequested));
     };
 
     const callStateHandler = (event: Event) => apply((event as CustomEvent<CallState>).detail);
@@ -116,10 +142,36 @@ const Call: FC = () => {
     return onMicrophoneChange(setMic);
   }, []);
 
+  // The camera is read the same way as the microphone, and for the same reason.
+  useEffect(() => {
+    setCamera(getCameraState());
+
+    return onCameraChange(setCamera);
+  }, []);
+
   const { available: canMute, muted } = mic;
   const onToggleMute = () => setMicrophoneMuted(!muted);
 
+  const onToggleCamera = async () => {
+    try {
+      await setCameraOn(!camera.on);
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  // The peer's camera is on and this side takes no video yet: taking it is the user's call,
+  // not the app's — a picture nobody asked for is a surprise in the wrong direction.
+  const onShowVideo = async () => {
+    try {
+      await getClient().acceptVideo();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
   const ringing = status !== 'In call';
+  const showVideo = !ringing && (takesVideo || camera.on);
 
   // Ringback for as long as the far end has not picked up. Declared above the redirect
   // below so the hook order never depends on whether a call is up.
@@ -168,6 +220,38 @@ const Call: FC = () => {
           <CountUpTimer />
         </div>
 
+        {showVideo && (
+          <div className="call-card__video">
+            {/* Muted on purpose: the sound of the call plays in the audio element below, and
+                the same stream here would say everything twice. */}
+            <video
+              className="call-card__video-remote"
+              ref={(node) => showStream(node, remoteMediaStream.current)}
+              autoPlay
+              playsInline
+              muted
+              aria-label="Peer's video"
+            />
+            {camera.on && (
+              <video
+                className="call-card__video-local"
+                ref={(node) => showStream(node, localMediaStream.current)}
+                autoPlay
+                playsInline
+                muted
+                aria-label="Your camera"
+              />
+            )}
+          </div>
+        )}
+
+        {videoRequested && !ringing && (
+          <div className="call-card__video-ask">
+            <span>The peer has turned the camera on</span>
+            <Button onClick={onShowVideo}>Show video</Button>
+          </div>
+        )}
+
         <div className="call-card__waves">
           <figure className="wave">
             <div className="wave__canvas">
@@ -201,6 +285,20 @@ const Call: FC = () => {
             aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
             aria-pressed={muted}
             icon={muted ? <MicOff sx={{ fontSize: 26 }} /> : <Mic sx={{ fontSize: 26 }} />}
+          />
+
+          {/* Filled while the camera is on, like the mute: what is being sent out of the room
+              should never be a guess. */}
+          <Button
+            onClick={onToggleCamera}
+            disabled={ringing || !camera.available}
+            shape="circle"
+            className={`call-card__control ${camera.on ? 'call-card__control--on' : ''}`}
+            aria-label={camera.on ? 'Turn camera off' : 'Turn camera on'}
+            aria-pressed={camera.on}
+            icon={
+              camera.on ? <Videocam sx={{ fontSize: 26 }} /> : <VideocamOff sx={{ fontSize: 26 }} />
+            }
           />
 
           <Button

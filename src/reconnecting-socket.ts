@@ -2,7 +2,7 @@ export interface ReconnectingSocketEventMap {
   connect: CustomEvent<undefined>;
   /**
    * `permanent` means the server closed the socket with a code of its own (4000–4999):
-   * calls are not in the instance's plan, or they are switched off on the node.
+   * calls are not in the instance's plan, or they are switched off.
    * Reconnecting cannot fix that, so no reconnect is attempted.
    */
   disconnect: CustomEvent<{ reason: string; code: number; permanent: boolean }>;

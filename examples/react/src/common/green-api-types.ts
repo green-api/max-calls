@@ -34,16 +34,6 @@ export interface Contact {
 
 export type GetContactsResponse = Contact[];
 
-export interface CallRequestParams {
-  idInstance: string;
-  apiTokenInstance: string;
-  phoneNumber: number;
-}
-
-export type CallResponse = {
-  existsWhatsapp: boolean;
-};
-
 export interface GetAccountSettingsResponse {
   avatar: string;
   phone: string;

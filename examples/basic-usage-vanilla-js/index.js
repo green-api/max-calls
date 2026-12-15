@@ -2,7 +2,7 @@ import {
   GreenApiVoipClient,
   describeCallEnd,
   phoneToChatId,
-} from '@green-api/whatsapp-api-calls-client-js';
+} from '@green-api/max-api-calls-client-js';
 
 import { installNetworkLogging } from './network-log.js';
 
@@ -84,13 +84,21 @@ const incomingCallInfo = $('incomingCallInfo');
 const activeCallFieldset = $('activeCallFieldset');
 const connectMediaButton = $('connectMediaButton');
 const remoteAudio = $('remoteAudio');
+const cameraButton = $('cameraButton');
+const acceptVideoButton = $('acceptVideoButton');
+const videoRow = $('videoRow');
+const remoteVideo = $('remoteVideo');
+const localVideo = $('localVideo');
+
+// Every bridge of this example is raised with video. It costs nothing while no camera is on,
+// and the camera can then be turned on, or the peer's video shown, without raising it again.
+const VIDEO_BRIDGE = { video: true };
 
 let client = null;
 let calls = null;
 
 // Each block is shown only for the states it belongs to. The state comes from
-// CallsConnection.state, which the server sends on connect and on every change
-// (see the protocol spec, §3/§8).
+// CallsConnection.state, which the server sends on connect and on every change.
 function render(kind) {
   show(dialFieldset, kind === 'idle');
   show(incomingFieldset, kind === 'inc-call');
@@ -107,6 +115,20 @@ function refreshConnectMediaButton() {
   show(connectMediaButton, needsManualConnect);
 }
 
+// The video controls follow two things: the state frame (does the call take video, has the
+// peer turned a camera on) and the bridge of this tab (is our camera being sent).
+function refreshVideo() {
+  const state = calls?.state;
+  const talking = state?.state === 'on-call';
+  const cameraOn = Boolean(calls?.cameraOn);
+
+  show(cameraButton, talking && Boolean(calls?.hasVideoBridge));
+  cameraButton.textContent = cameraOn ? 'Camera off' : 'Camera on';
+  show(acceptVideoButton, talking && Boolean(state?.videoRequested));
+  show(videoRow, Boolean(state?.video) || cameraOn);
+  show(localVideo, cameraOn);
+}
+
 function resetUi() {
   connectFieldset.disabled = false;
   show(stateFieldset, false);
@@ -114,6 +136,11 @@ function resetUi() {
   show(incomingFieldset, false);
   show(activeCallFieldset, false);
   show(connectMediaButton, false);
+  show(cameraButton, false);
+  show(acceptVideoButton, false);
+  show(videoRow, false);
+  remoteVideo.srcObject = null;
+  localVideo.srcObject = null;
   stateSpan.textContent = '-';
   stateSpan.classList.remove('incoming');
   incomingCallInfo.textContent = '';
@@ -154,6 +181,7 @@ $('connectButton').addEventListener('click', () => {
     log('state:', event.detail);
     render(kind);
     refreshConnectMediaButton();
+    refreshVideo();
   });
 
   calls.addEventListener('incoming-call', (event) => {
@@ -168,13 +196,32 @@ $('connectButton').addEventListener('click', () => {
     log(why ? `call ended: ${why}` : 'call ended', cause ? `(${cause})` : '');
     incomingCallInfo.textContent = '';
     remoteAudio.srcObject = null;
+    remoteVideo.srcObject = null;
+    localVideo.srcObject = null;
+    refreshVideo();
   });
 
-  calls.addEventListener('local-stream-ready', () => log('local-stream-ready'));
+  // Fired again when the camera goes on or off: the stream is the same, its tracks are not.
+  calls.addEventListener('local-stream-ready', (event) => {
+    log('local-stream-ready', calls.cameraOn ? '(microphone and camera)' : '(microphone)');
+    localVideo.srcObject = event.detail;
+    refreshVideo();
+  });
+  // The camera went away by itself. The call still shows it as on, so the call is told.
+  calls.addEventListener('camera-ended', () => {
+    log('camera: stopped on its own');
+    client.stopVideo().catch((error) => log('error: stopVideo:', error.message));
+    refreshVideo();
+  });
+  // One stream carries the peer's sound and picture. The sound plays in the audio element,
+  // so the video element stays muted, or the peer would be heard twice.
   calls.addEventListener('remote-stream-ready', (event) => {
     remoteAudio.srcObject = event.detail;
     remoteAudio.play().catch(() => {});
+    remoteVideo.srcObject = event.detail;
+    remoteVideo.play().catch(() => {});
     refreshConnectMediaButton();
+    refreshVideo();
   });
 });
 
@@ -185,15 +232,15 @@ $('resetButton').addEventListener('click', () => {
   resetUi();
 });
 
-// The order is "signalling first, bridge second", and it is not arbitrary: the browser
-// leg on the server belongs to a call, and an offer without a call is refused ("no active
-// call"). The bridge, in turn, counts as up only once the answer arrives, so
+// The order is "signalling first, bridge second", and it is not arbitrary: the bridge
+// belongs to a call, and an offer without a call is refused ("no active call"). The
+// bridge, in turn, counts as up only once the answer arrives, so
 // "bridge, then dial" would wait for an answer that comes only after the dial — and would
 // wait forever. For accept the call already exists (inc-call), but the order is kept the
 // same so the example teaches one practice rather than two.
 // A failed bridge does not cancel the call: the server keeps it, and the
 // "Join the call audio" button raises the bridge again.
-async function thenAudioBridge(action, actionErrorPrefix) {
+async function thenBridge(action, actionErrorPrefix, bridgeOptions) {
   try {
     await action();
   } catch (error) {
@@ -201,18 +248,52 @@ async function thenAudioBridge(action, actionErrorPrefix) {
     return;
   }
   try {
-    await calls.startAudioBridge();
+    await calls.startBridge(bridgeOptions);
   } catch (error) {
-    log('error: startAudioBridge:', error.message);
+    log('error: startBridge:', error.message);
   }
+  refreshVideo();
 }
 
+// A video call starts with our camera on: the server is told by `video` in the dial, and the
+// bridge opens the camera at once.
 $('dialButton').addEventListener('click', () => {
-  thenAudioBridge(() => client.dial(dialChatId()), 'dial');
+  const video = $('dialVideo').checked;
+
+  thenBridge(() => client.dial(dialChatId(), { video }), 'dial', { ...VIDEO_BRIDGE, camera: video });
 });
 
+// An incoming call is answered with the camera off, whatever the caller started it with: the
+// camera is turned on by its own button.
 $('acceptButton').addEventListener('click', () => {
-  thenAudioBridge(() => client.accept(), 'accept');
+  thenBridge(() => client.accept(), 'accept', VIDEO_BRIDGE);
+});
+
+// The camera is two things at once: the picture, which the bridge sends, and the word to the
+// call that the camera is on, without which the peers are not shown the picture.
+cameraButton.addEventListener('click', async () => {
+  cameraButton.disabled = true;
+  try {
+    if (calls.cameraOn) {
+      await calls.stopCamera();
+      await client.stopVideo();
+      log('camera: off');
+    } else {
+      await calls.startCamera();
+      await client.startVideo();
+      log('camera: on');
+    }
+  } catch (error) {
+    log('error: camera:', error.message);
+  } finally {
+    cameraButton.disabled = false;
+    refreshVideo();
+  }
+});
+
+// The peer has turned a camera on and this side takes no video yet.
+acceptVideoButton.addEventListener('click', () => {
+  client.acceptVideo().catch((error) => log('error: acceptVideo:', error.message));
 });
 
 // The call is already running on the server (the page was reloaded mid-conversation, say)
@@ -221,7 +302,7 @@ $('acceptButton').addEventListener('click', () => {
 connectMediaButton.addEventListener('click', async () => {
   connectMediaButton.disabled = true;
   try {
-    await calls.startAudioBridge();
+    await calls.startBridge(VIDEO_BRIDGE);
     log('audio bridge: joined manually');
   } catch (error) {
     log('error: connectMedia:', error.message);

@@ -13,7 +13,6 @@ const CALL_END_TEXT: Readonly<Record<string, string>> = {
   stale: 'connection to the call lost',
   gone: 'the call no longer exists',
   video_not_in_tariff: 'video calls are not in the plan',
-  ws2_connect_failed: 'could not connect',
 };
 
 /** A short readable phrase for the reason a call ended: `HUNGUP` -> `hung up`. Empty without a reason. */
@@ -24,5 +23,12 @@ export function describeCallEnd(cause?: string): string {
     return '';
   }
 
-  return CALL_END_TEXT[word.toLowerCase()] ?? word.toLowerCase().replace(/_/g, ' ');
+  const key = word.toLowerCase();
+
+  // Whatever it was that could not be reached, a person is told one thing.
+  if (key.endsWith('connect_failed')) {
+    return 'could not connect';
+  }
+
+  return CALL_END_TEXT[key] ?? key.replace(/_/g, ' ');
 }

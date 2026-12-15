@@ -13,11 +13,38 @@ export interface CallState {
   /**
    * Why the call ended. Present only on the frame that moves the call to `idle`, and
    * only when the server named a reason. The server's own word, verbatim: `HUNGUP`,
-   * `REJECTED`, `CANCELED`, `MISSED`, `BUSY`, `stale` (the call went silent and was dropped),
-   * `gone`, `video_not_in_tariff`… The vocabulary is open-ended, so show a word you do not
-   * recognise as it came; `describeCallEnd` turns the word into a short readable phrase.
+   * `REJECTED`, `CANCELED`, `MISSED`, `BUSY`… The vocabulary is open-ended, so show a word
+   * you do not recognise as it came; `describeCallEnd` turns the word into a short readable
+   * phrase.
    */
   reason?: string;
+  /** This side of the call takes video: the peers' cameras can be shown. */
+  video?: boolean;
+  /** How the picture is turned, in degrees, when the server tells it. */
+  videoOrientation?: number;
+  /**
+   * A peer has turned its camera on while this side takes no video. `acceptVideo` starts
+   * taking it; the flag goes away once it does.
+   */
+  videoRequested?: boolean;
+}
+
+export interface DialOptions {
+  /** Start the call with the camera on. Needs video calls in the instance's plan. */
+  video?: boolean;
+}
+
+export interface BridgeOptions {
+  /**
+   * Negotiate video along with the audio. Nothing is captured yet: the camera stays off until
+   * `startCamera`, and the peers' video is shown once the call takes it. A bridge raised
+   * without it carries audio only, and video needs the bridge raised again.
+   */
+  video?: boolean;
+  /** Turn the camera on as soon as the bridge is up. Implies `video`. */
+  camera?: boolean;
+  /** How many cameras of other participants to take at once in a group call. One by default. */
+  videoSlots?: number;
 }
 
 export interface GreenApiVoipClientOptions {

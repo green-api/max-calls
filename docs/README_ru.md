@@ -1,4 +1,4 @@
-# whatsapp-api-calls-client Library for JavaScript
+# max-api-calls-client Library for JavaScript
 
 ![](https://img.shields.io/badge/license-MIT-green)
 
@@ -16,7 +16,7 @@
 
 - [Documentation on English](../README.md)
 
-Библиотека позволяет принимать и совершать голосовые звонки WhatsApp из JavaScript- или
+Библиотека позволяет принимать и совершать голосовые звонки MAX из JavaScript- или
 TypeScript-приложения через API сервиса [green-api.com](https://green-api.com/). Обмен
 сигнализацией идёт по WebSocket, звук — по WebRTC, поэтому всё работает прямо в браузере и
 ничего доустанавливать рядом не нужно. Чтобы воспользоваться библиотекой, нужно получить
@@ -89,11 +89,11 @@ npm run dev
 Библиотека работает и в сборке, и на обычной браузерной странице.
 
 ```shell
-npm i @green-api/whatsapp-api-calls-client-js
+npm i @green-api/max-api-calls-client-js
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 ```
 
 ## Как пользоваться
@@ -105,7 +105,7 @@ import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
 ### Открыть соединение
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',
@@ -168,7 +168,7 @@ await client.reject(); // входящий
 calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (завершил сервер) либо 'connection-lost'
-  // cause: слово сервера — 'hangup', 'timeout', 'accepted_elsewhere', …
+  // cause: слово сервера — 'HUNGUP', 'REJECTED', 'MISSED', 'BUSY', …
   console.log('Звонок завершён.', cause ?? '');
 });
 ```
