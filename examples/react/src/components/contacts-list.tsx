@@ -52,7 +52,9 @@ const initialsOf = (contact: { contactName?: string; name?: string; id: string }
 const ContactsList: FC = () => {
   const credentials = useAppSelector(selectCredentials);
 
-  const { data: contacts, isLoading } = useGetContactsQuery(credentials);
+  const { data: contacts, isLoading } = useGetContactsQuery(credentials, {
+    skip: !credentials.idInstance,
+  });
 
   const [searchResult, setSearchResult] = useState(contacts);
 
