@@ -171,13 +171,54 @@ await client.reject(); // входящий
 calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (завершил сервер) либо 'connection-lost'
-  // cause: слово сервера — 'HUNGUP', 'REJECTED', 'MISSED', 'BUSY', …
+  // cause: слово сервера — 'hungup', 'rejected', 'missed', 'busy', …
   console.log('Звонок завершён.', cause ?? '');
 });
 ```
 
 Аудиомост библиотека разбирает сама при завершении звонка. `calls.close()` останавливает мост
 и закрывает сокет, когда звонки больше не нужны.
+
+### Несколько звонков сразу
+
+Инстанс, которому разрешено несколько звонков сразу, может принять новый звонок, пока идёт
+другой, и набрать ещё один. У каждого звонка есть `callId`, и на каждый одновременный звонок
+открывается своё соединение:
+
+```javascript
+// Одно соединение без callId наблюдает за инстансом: объявляет каждый входящий, в том числе
+// поверх идущего звонка, и при каждой перемене отдаёт список всех звонков.
+const watch = client.connectCalls();
+
+watch.addEventListener('incoming-call', async (event) => {
+  const callId = event.detail.id;
+  await client.accept(callId); // или client.reject(callId)
+  const call = client.connectCalls(callId); // ведёт один этот звонок
+  call.addEventListener('remote-stream-ready', (e) => playInItsOwnAudioElement(e.detail));
+  call.addEventListener('end-call', (e) => console.log(callId, 'завершён', e.detail.cause ?? ''));
+  await call.startAudioBridge();
+});
+
+watch.addEventListener('calls', (event) => {
+  // [{ callId, state, direction, wid, phone?, startedAt, answeredAt?, … }], первым — самый ранний
+  console.log('Звонки сейчас:', event.detail);
+});
+
+// Второй исходящий: dial() возвращает его callId.
+const callId = await client.dial('12345678');
+const call = client.connectCalls(callId);
+await call.startAudioBridge();
+
+await client.hangUp(callId); // завершает только этот звонок
+```
+
+`accept`, `reject`, `hangUp`, `startVideo`, `acceptVideo` и `stopVideo` принимают необязательный
+`callId`; без него они действуют на основной звонок — самый ранний из идущих. Соединение,
+открытое с `callId`, закрывается само, когда его звонок кончается. Соединение без `callId`
+следит за основным звонком: когда он кончается, а другой ещё идёт, оно шлёт `end-call` и
+продолжает со следующим. Каждый мост берёт микрофон и играет свой поток, поэтому какой звонок
+слышно и какой слышит вас, решает страница — например, вызовом `stopAudioBridge()` у
+отложенного звонка. Второй звонок в чат, с которым звонок уже идёт, отклоняется.
 
 ## Другие примеры
 

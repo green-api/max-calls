@@ -3,6 +3,14 @@ import { GreenApiRestClient } from './rest-client';
 import { CallState, DialOptions, GreenApiVoipClientOptions } from './types';
 
 /**
+ * The call a command is for. Without a `callId` the command goes to the main call of the
+ * instance — the earliest of those it has; with one call at a time that is the only call.
+ */
+function forCall(callId?: string): { callId: string } | undefined {
+  return callId ? { callId } : undefined;
+}
+
+/**
  * A phone number as the `chatId` MAX takes for it: `79991234567@c.us`.
  *
  * MAX addresses a peer by chat id — `12345678`, or `-123456789012345` for a group chat — and a
@@ -31,43 +39,51 @@ export class GreenApiVoipClient {
   /**
    * Starts a call to a chat: `12345678`, a group chat `-123456789012345`, or a phone number
    * written as `79991234567@c.us` (see `phoneToChatId`). The chatId is sent as it is.
-   * With `video` the call starts with the camera on.
+   * With `video` the call starts with the camera on. Resolves with the `callId` of the new
+   * call. An instance allowed several calls at once can dial again while a call is running.
    */
-  public async dial(chatId: string, options: DialOptions = {}): Promise<void> {
-    await this.#rest.post(
+  public async dial(chatId: string, options: DialOptions = {}): Promise<string> {
+    const { callId } = await this.#rest.post<{ callId: string }>(
       'callsDial',
       options.video ? { chatId: chatId.trim(), video: true } : { chatId: chatId.trim() },
     );
+    return callId;
   }
 
   /** Tells the call that our camera is on. The picture itself comes from `startCamera`. */
-  public async startVideo(): Promise<void> {
-    await this.#rest.post('callsVideo', { action: 'start' });
+  public async startVideo(callId?: string): Promise<void> {
+    await this.#rest.post('callsVideo', { action: 'start', ...forCall(callId) });
   }
 
   /** Starts taking the video of the peers without turning our own camera on. */
-  public async acceptVideo(): Promise<void> {
-    await this.#rest.post('callsVideo', { action: 'accept' });
+  public async acceptVideo(callId?: string): Promise<void> {
+    await this.#rest.post('callsVideo', { action: 'accept', ...forCall(callId) });
   }
 
   /** Tells the call that our camera is off. The peers' video keeps coming. */
-  public async stopVideo(): Promise<void> {
-    await this.#rest.post('callsVideo', { action: 'stop' });
+  public async stopVideo(callId?: string): Promise<void> {
+    await this.#rest.post('callsVideo', { action: 'stop', ...forCall(callId) });
   }
 
-  public async accept(): Promise<void> {
-    await this.#rest.post('callsAccept');
+  public async accept(callId?: string): Promise<void> {
+    await this.#rest.post('callsAccept', forCall(callId));
   }
 
-  public async reject(): Promise<void> {
-    await this.#rest.post('callsReject');
+  public async reject(callId?: string): Promise<void> {
+    await this.#rest.post('callsReject', forCall(callId));
   }
 
-  public async hangUp(): Promise<void> {
-    await this.#rest.post('callsHangUp');
+  public async hangUp(callId?: string): Promise<void> {
+    await this.#rest.post('callsHangUp', forCall(callId));
   }
 
-  public connectCalls(): CallsConnection {
-    return new CallsConnection(this.#rest);
+  /**
+   * Opens the connection of the calls. Without a `callId` it follows the main call of the
+   * instance and reports every call: `incoming-call` for each new incoming one, `calls` with
+   * the whole list. With a `callId` it carries that one call — its state and its bridge — and
+   * closes itself when the call ends: one such connection per call run at the same time.
+   */
+  public connectCalls(callId?: string): CallsConnection {
+    return new CallsConnection(this.#rest, callId);
   }
 }

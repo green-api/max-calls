@@ -175,13 +175,55 @@ await client.reject(); // an incoming one
 calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (the server ended it) or 'connection-lost'
-  // cause: the server's own word — 'HUNGUP', 'REJECTED', 'MISSED', 'BUSY', …
+  // cause: the server's own word — 'hungup', 'rejected', 'missed', 'busy', …
   console.log('Call ended.', cause ?? '');
 });
 ```
 
 The library tears the audio bridge down itself when a call ends. `calls.close()` stops the
 bridge and closes the socket when you are done with calls altogether.
+
+### Several calls at once
+
+An instance allowed several calls at once can take a new call while another is running, and
+dial again. Each call then has a `callId`, and each call run at the same time gets a
+connection of its own:
+
+```javascript
+// One connection without a callId watches the instance: it announces every incoming call,
+// also over a running one, and lists all the calls on each change.
+const watch = client.connectCalls();
+
+watch.addEventListener('incoming-call', async (event) => {
+  const callId = event.detail.id;
+  await client.accept(callId); // or client.reject(callId)
+  const call = client.connectCalls(callId); // carries this one call
+  call.addEventListener('remote-stream-ready', (e) => playInItsOwnAudioElement(e.detail));
+  call.addEventListener('end-call', (e) => console.log(callId, 'ended', e.detail.cause ?? ''));
+  await call.startAudioBridge();
+});
+
+watch.addEventListener('calls', (event) => {
+  // [{ callId, state, direction, wid, phone?, startedAt, answeredAt?, … }], the earliest first
+  console.log('Calls now:', event.detail);
+});
+
+// A second outgoing call: dial() resolves with its callId.
+const callId = await client.dial('12345678');
+const call = client.connectCalls(callId);
+await call.startAudioBridge();
+
+await client.hangUp(callId); // ends this call only
+```
+
+`accept`, `reject`, `hangUp`, `startVideo`, `acceptVideo` and `stopVideo` take an optional
+`callId`; without it they act on the main call — the earliest of those running. A connection
+opened with a `callId` closes itself when its call ends. A connection opened without one
+follows the main call: when that call ends while another is still running, it fires
+`end-call` and goes on with the next one. Every bridge takes the microphone and plays its
+own stream, so which call is heard and which hears you is for the page to decide — for
+example with `stopAudioBridge()` on the call put aside. A second call to a chat the instance
+is already in a call with is refused.
 
 ## Other examples
 

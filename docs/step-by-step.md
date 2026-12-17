@@ -381,7 +381,7 @@ The `end-call` event fires when a call that was in progress is over. `event.deta
 * `call-ended` — the server ended the call: the other party hung up or declined, nobody answered, and so on;
 * `connection-lost` — our WebSocket dropped during the call and could not be resumed.
 
-For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `HUNGUP` (a party hung up), `REJECTED` (the call was declined), `CANCELED` (the caller gave up before an answer), `MISSED` (nobody answered), `BUSY`. The vocabulary is open: show an unknown word as is rather than dropping it. `describeCallEnd(cause)` from the library turns the word into a short phrase for a person. `cause` is absent when the server gave no reason and always absent for `connection-lost`.
+For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `hungup` (a party hung up), `rejected` (the call was declined), `canceled` (the caller gave up before an answer), `missed` (nobody answered), `busy`. The vocabulary is open: show an unknown word as is rather than dropping it. `describeCallEnd(cause)` from the library turns the word into a short phrase for a person. `cause` is absent when the server gave no reason and always absent for `connection-lost`.
 
 ```javascript
 calls.addEventListener('end-call', (event) => {
@@ -389,9 +389,9 @@ calls.addEventListener('end-call', (event) => {
 
   if (reason === 'connection-lost') {
     console.log('Call ended: connection to the server was lost.');
-  } else if (cause === 'REJECTED') {
+  } else if (cause === 'rejected') {
     console.log('Call was declined.');
-  } else if (cause === 'MISSED') {
+  } else if (cause === 'missed') {
     console.log('Nobody answered.');
   } else {
     console.log('Call ended.', cause ? `Cause: ${cause}` : '');

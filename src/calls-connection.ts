@@ -1,6 +1,6 @@
 import { ReconnectingSocket } from './reconnecting-socket';
 import { GreenApiRestClient } from './rest-client';
-import { BridgeOptions, CallInfo, CallState, CallStateKind } from './types';
+import { BridgeOptions, CallInfo, CallRecord, CallState, CallStateKind } from './types';
 
 const CALL_STATE_KINDS: ReadonlySet<CallStateKind> = new Set(['inc-call', 'out-call', 'on-call']);
 
@@ -17,12 +17,22 @@ export interface CallsConnectionEventMap {
    */
   disconnect: CustomEvent<{ reason: string; code?: number; permanent?: boolean }>;
   state: CustomEvent<CallState>;
+  /** A new incoming call, whether or not other calls are running. `info.id` is its `callId`. */
   'incoming-call': CustomEvent<CallInfo>;
   /**
+   * Every call of the instance, the earliest first, each time any of them changes. Fired on
+   * a connection opened without a `callId`, for an instance allowed several calls at once.
+   */
+  calls: CustomEvent<CallRecord[]>;
+  /**
+   * The call this connection followed is over. On a connection opened without a `callId`
+   * that is the main call: when another call is still running, it becomes the main one and
+   * `state` shows it next.
+   *
    * `reason` says whose decision it was: `call-ended` — the server ended the call (the
    * peer, a timeout, another device); `connection-lost` — our own socket dropped.
    * `cause` is the server's word from the `idle` frame (see `CallState.reason`) when there
-   * was one: `HUNGUP`, `REJECTED`, `BUSY`… It is absent on `connection-lost`.
+   * was one: `hungup`, `rejected`, `busy`… It is absent on `connection-lost`.
    */
   'end-call': CustomEvent<{ reason: 'call-ended' | 'connection-lost'; cause?: string }>;
   /**
@@ -72,16 +82,39 @@ export interface CallsConnection extends EventTarget {
   ): void;
 }
 
+/** The state as a connection opened for one call receives it. */
+type BoundCallState = Omit<Partial<CallRecord>, 'state'> & {
+  callId: string;
+  state: CallStateKind;
+  reason?: string;
+};
+
 type RtcMessage =
-  | { type: 'state'; state: CallState }
+  | { type: 'state'; state: CallState | BoundCallState }
+  | { type: 'calls'; calls: CallRecord[] }
   | { type: 'answer'; answer: RTCSessionDescriptionInit }
   | { type: 'ice-candidate'; candidate: RTCIceCandidateInit }
   | { type: 'error'; message: string };
 
+function toCallState(raw: CallState | BoundCallState): CallState {
+  if (!('callId' in raw)) return raw;
+  const state: CallState = { state: raw.state };
+  if (raw.state !== 'idle') state.info = { id: raw.callId, wid: raw.wid ?? '', name: '' };
+  if (raw.reason) state.reason = raw.reason;
+  if (raw.video) state.video = true;
+  if (raw.videoOrientation !== undefined) state.videoOrientation = raw.videoOrientation;
+  if (raw.videoRequested) state.videoRequested = true;
+  return state;
+}
+
 export class CallsConnection extends EventTarget {
   readonly #rest: GreenApiRestClient;
   readonly #socket: ReconnectingSocket;
+  readonly #callId: string | undefined;
   #state: CallState | null = null;
+  #calls: CallRecord[] = [];
+  /** Incoming calls already reported with `incoming-call`. */
+  readonly #announced = new Set<string>();
   #peerConnection: RTCPeerConnection | null = null;
   #localStream: MediaStream | null = null;
   #videoTransceivers: RTCRtpTransceiver[] = [];
@@ -99,10 +132,13 @@ export class CallsConnection extends EventTarget {
   /** The error frame has already told the listener why the server is closing the socket. */
   #refusalReported = false;
 
-  public constructor(rest: GreenApiRestClient) {
+  public constructor(rest: GreenApiRestClient, callId?: string) {
     super();
     this.#rest = rest;
-    this.#socket = new ReconnectingSocket(rest.buildWsUrl('callsRtc'));
+    this.#callId = callId || undefined;
+    this.#socket = new ReconnectingSocket(
+      rest.buildWsUrl('callsRtc', callId ? `?callId=${encodeURIComponent(callId)}` : ''),
+    );
     this.#socket.addEventListener('connect', () => this.dispatchEvent(new CustomEvent('connect')));
     this.#socket.addEventListener('disconnect', (event) =>
       this.#onSocketDisconnect(event.detail.reason, event.detail.code, event.detail.permanent),
@@ -115,6 +151,16 @@ export class CallsConnection extends EventTarget {
 
   public get state(): CallState | null {
     return this.#state;
+  }
+
+  /** The call this connection was opened for; `undefined` when it follows the main call. */
+  public get callId(): string | undefined {
+    return this.#callId;
+  }
+
+  /** Every call of the instance as the last `calls` event listed them. */
+  public get calls(): CallRecord[] {
+    return this.#calls;
   }
 
   /** Whether a WebRTC bridge is up right now (not merely an active call on the server). */
@@ -312,7 +358,10 @@ export class CallsConnection extends EventTarget {
   async #onMessage(message: RtcMessage): Promise<void> {
     switch (message.type) {
       case 'state':
-        this.#onState(message.state);
+        this.#onState(toCallState(message.state));
+        return;
+      case 'calls':
+        this.#onCalls(message.calls);
         return;
       case 'answer': {
         if (!this.#peerConnection) return;
@@ -348,19 +397,43 @@ export class CallsConnection extends EventTarget {
     }
   }
 
+  #onCalls(calls: CallRecord[]): void {
+    this.#calls = calls;
+    for (const id of this.#announced) {
+      if (!calls.some((call) => call.callId === id)) this.#announced.delete(id);
+    }
+    this.dispatchEvent(new CustomEvent('calls', { detail: calls }));
+    // The first of the list is the main call: its `state` frame announces it, as it always
+    // has — `state` first, `incoming-call` after. The list announces the calls on top of it.
+    for (const call of calls.slice(1)) {
+      if (call.state === 'inc-call') this.#announce({ id: call.callId, wid: call.wid, name: '' });
+    }
+  }
+
+  /** Reports an incoming call once, however many frames show it ringing. */
+  #announce(info: CallInfo): boolean {
+    if (this.#announced.has(info.id)) return false;
+    this.#announced.add(info.id);
+    this.dispatchEvent(new CustomEvent('incoming-call', { detail: info }));
+    return true;
+  }
+
   #onState(state: CallState): void {
-    const prevKind = this.#state?.state;
+    const prev = this.#state;
+    const prevKind = prev?.state;
     this.#state = state;
     this.dispatchEvent(new CustomEvent('state', { detail: state }));
 
-    if (state.state === 'inc-call' && prevKind !== 'inc-call' && state.info) {
-      this.dispatchEvent(new CustomEvent('incoming-call', { detail: state.info }));
-      return;
-    }
-
-    if (prevKind && isCallState(prevKind) && !isCallState(state.state)) {
+    // The call this connection followed is over when no call is left, and also when another
+    // call of the instance has taken its place as the main one.
+    const replaced =
+      isCallState(state.state) &&
+      Boolean(prev?.info && state.info && prev.info.id !== state.info.id);
+    if (prevKind && isCallState(prevKind) && (replaced || !isCallState(state.state))) {
       this.#resumePending = false;
-      this.#teardownBridge(true);
+      // The bridge belonged to the call that ended: a stop now would be read as one for the
+      // call that took its place.
+      this.#teardownBridge(!replaced);
       this.dispatchEvent(
         new CustomEvent('end-call', {
           detail: state.reason
@@ -368,6 +441,15 @@ export class CallsConnection extends EventTarget {
             : { reason: 'call-ended' },
         }),
       );
+      if (!replaced) {
+        this.#announced.clear();
+        // A connection opened for one call has nothing more to carry.
+        if (this.#callId) this.#socket.close();
+        return;
+      }
+    }
+
+    if (state.state === 'inc-call' && state.info && this.#announce(state.info)) {
       return;
     }
 
@@ -396,6 +478,9 @@ export class CallsConnection extends EventTarget {
 
   #onSocketDisconnect(reason: string, code?: number, permanent?: boolean): void {
     const prevKind = this.#state?.state;
+    // The list is sent anew on reconnect, and a call still ringing then is reported again.
+    this.#calls = [];
+    this.#announced.clear();
     if (prevKind && isCallState(prevKind)) {
       // The bridge does not outlive the socket, so it is closed locally. If it really was
       // up, wait for the reconnect and re-establish it instead of calling the call over.

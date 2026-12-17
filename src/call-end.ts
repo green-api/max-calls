@@ -15,7 +15,7 @@ const CALL_END_TEXT: Readonly<Record<string, string>> = {
   video_not_in_tariff: 'video calls are not in the plan',
 };
 
-/** A short readable phrase for the reason a call ended: `HUNGUP` -> `hung up`. Empty without a reason. */
+/** A short readable phrase for the reason a call ended: `hungup` -> `hung up`. Empty without a reason. */
 export function describeCallEnd(cause?: string): string {
   const word = (cause ?? '').trim();
 

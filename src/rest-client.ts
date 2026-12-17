@@ -13,8 +13,8 @@ export class GreenApiRestClient {
     return `${this.#apiUrl}/waInstance${this.#idInstance}/${method}/${this.#apiTokenInstance}`;
   }
 
-  public buildWsUrl(method: string): string {
-    return this.buildUrl(method).replace(/^http/, 'ws');
+  public buildWsUrl(method: string, query = ''): string {
+    return this.buildUrl(method).replace(/^http/, 'ws') + query;
   }
 
   public get<T>(method: string): Promise<T> {

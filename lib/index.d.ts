@@ -18,6 +18,24 @@ export declare interface CallInfo {
     name: string;
 }
 
+/** One of the calls the instance has right now. */
+export declare interface CallRecord {
+    callId: string;
+    state: Exclude<CallStateKind, 'idle'>;
+    direction: 'incoming' | 'outgoing';
+    /** The chat id of the peer; the chat itself for a call in a group chat. */
+    wid: string;
+    /** The peer's phone number, when it is known. */
+    phone?: string;
+    /** Unix seconds. */
+    startedAt: number;
+    /** Unix seconds; absent until the call is answered. */
+    answeredAt?: number;
+    video?: boolean;
+    videoOrientation?: number;
+    videoRequested?: boolean;
+}
+
 export declare interface CallsConnection extends EventTarget {
     addEventListener<K extends keyof CallsConnectionEventMap>(type: K, listener: (this: CallsConnection, ev: CallsConnectionEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void;
     addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
@@ -27,8 +45,12 @@ export declare interface CallsConnection extends EventTarget {
 
 export declare class CallsConnection extends EventTarget {
     #private;
-    constructor(rest: GreenApiRestClient);
+    constructor(rest: GreenApiRestClient, callId?: string);
     get state(): CallState | null;
+    /** The call this connection was opened for; `undefined` when it follows the main call. */
+    get callId(): string | undefined;
+    /** Every call of the instance as the last `calls` event listed them. */
+    get calls(): CallRecord[];
     /** Whether a WebRTC bridge is up right now (not merely an active call on the server). */
     get hasAudioBridge(): boolean;
     /** Whether the bridge that is up was raised with video. */
@@ -66,12 +88,22 @@ export declare interface CallsConnectionEventMap {
         permanent?: boolean;
     }>;
     state: CustomEvent<CallState>;
+    /** A new incoming call, whether or not other calls are running. `info.id` is its `callId`. */
     'incoming-call': CustomEvent<CallInfo>;
     /**
+     * Every call of the instance, the earliest first, each time any of them changes. Fired on
+     * a connection opened without a `callId`, for an instance allowed several calls at once.
+     */
+    calls: CustomEvent<CallRecord[]>;
+    /**
+     * The call this connection followed is over. On a connection opened without a `callId`
+     * that is the main call: when another call is still running, it becomes the main one and
+     * `state` shows it next.
+     *
      * `reason` says whose decision it was: `call-ended` — the server ended the call (the
      * peer, a timeout, another device); `connection-lost` — our own socket dropped.
      * `cause` is the server's word from the `idle` frame (see `CallState.reason`) when there
-     * was one: `HUNGUP`, `REJECTED`, `BUSY`… It is absent on `connection-lost`.
+     * was one: `hungup`, `rejected`, `busy`… It is absent on `connection-lost`.
      */
     'end-call': CustomEvent<{
         reason: 'call-ended' | 'connection-lost';
@@ -110,9 +142,14 @@ export declare interface CallState {
     state: CallStateKind;
     info?: CallInfo;
     /**
+     * Every call of the instance, the earliest first. `getCallState` fills it; on a connection
+     * the list comes with the `calls` event instead.
+     */
+    calls?: CallRecord[];
+    /**
      * Why the call ended. Present only on the frame that moves the call to `idle`, and
-     * only when the server named a reason. The server's own word, verbatim: `HUNGUP`,
-     * `REJECTED`, `CANCELED`, `MISSED`, `BUSY`… The vocabulary is open-ended, so show a word
+     * only when the server named a reason. The server's own word, verbatim: `hungup`,
+     * `rejected`, `canceled`, `missed`, `busy`… The vocabulary is open-ended, so show a word
      * you do not recognise as it came; `describeCallEnd` turns the word into a short readable
      * phrase.
      */
@@ -130,7 +167,7 @@ export declare interface CallState {
 
 export declare type CallStateKind = 'idle' | 'inc-call' | 'out-call' | 'on-call';
 
-/** A short readable phrase for the reason a call ended: `HUNGUP` -> `hung up`. Empty without a reason. */
+/** A short readable phrase for the reason a call ended: `hungup` -> `hung up`. Empty without a reason. */
 export declare function describeCallEnd(cause?: string): string;
 
 export declare interface DialOptions {
@@ -146,7 +183,7 @@ declare class GreenApiRestClient {
         apiUrl: string;
     });
     buildUrl(method: string): string;
-    buildWsUrl(method: string): string;
+    buildWsUrl(method: string, query?: string): string;
     get<T>(method: string): Promise<T>;
     post<T = void>(method: string, body?: unknown): Promise<T>;
 }
@@ -159,19 +196,26 @@ export declare class GreenApiVoipClient {
     /**
      * Starts a call to a chat: `12345678`, a group chat `-123456789012345`, or a phone number
      * written as `79991234567@c.us` (see `phoneToChatId`). The chatId is sent as it is.
-     * With `video` the call starts with the camera on.
+     * With `video` the call starts with the camera on. Resolves with the `callId` of the new
+     * call. An instance allowed several calls at once can dial again while a call is running.
      */
-    dial(chatId: string, options?: DialOptions): Promise<void>;
+    dial(chatId: string, options?: DialOptions): Promise<string>;
     /** Tells the call that our camera is on. The picture itself comes from `startCamera`. */
-    startVideo(): Promise<void>;
+    startVideo(callId?: string): Promise<void>;
     /** Starts taking the video of the peers without turning our own camera on. */
-    acceptVideo(): Promise<void>;
+    acceptVideo(callId?: string): Promise<void>;
     /** Tells the call that our camera is off. The peers' video keeps coming. */
-    stopVideo(): Promise<void>;
-    accept(): Promise<void>;
-    reject(): Promise<void>;
-    hangUp(): Promise<void>;
-    connectCalls(): CallsConnection;
+    stopVideo(callId?: string): Promise<void>;
+    accept(callId?: string): Promise<void>;
+    reject(callId?: string): Promise<void>;
+    hangUp(callId?: string): Promise<void>;
+    /**
+     * Opens the connection of the calls. Without a `callId` it follows the main call of the
+     * instance and reports every call: `incoming-call` for each new incoming one, `calls` with
+     * the whole list. With a `callId` it carries that one call — its state and its bridge — and
+     * closes itself when the call ends: one such connection per call run at the same time.
+     */
+    connectCalls(callId?: string): CallsConnection;
 }
 
 export declare interface GreenApiVoipClientOptions {

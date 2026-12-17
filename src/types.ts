@@ -7,13 +7,36 @@ export interface CallInfo {
   name: string;
 }
 
+/** One of the calls the instance has right now. */
+export interface CallRecord {
+  callId: string;
+  state: Exclude<CallStateKind, 'idle'>;
+  direction: 'incoming' | 'outgoing';
+  /** The chat id of the peer; the chat itself for a call in a group chat. */
+  wid: string;
+  /** The peer's phone number, when it is known. */
+  phone?: string;
+  /** Unix seconds. */
+  startedAt: number;
+  /** Unix seconds; absent until the call is answered. */
+  answeredAt?: number;
+  video?: boolean;
+  videoOrientation?: number;
+  videoRequested?: boolean;
+}
+
 export interface CallState {
   state: CallStateKind;
   info?: CallInfo;
   /**
+   * Every call of the instance, the earliest first. `getCallState` fills it; on a connection
+   * the list comes with the `calls` event instead.
+   */
+  calls?: CallRecord[];
+  /**
    * Why the call ended. Present only on the frame that moves the call to `idle`, and
-   * only when the server named a reason. The server's own word, verbatim: `HUNGUP`,
-   * `REJECTED`, `CANCELED`, `MISSED`, `BUSY`… The vocabulary is open-ended, so show a word
+   * only when the server named a reason. The server's own word, verbatim: `hungup`,
+   * `rejected`, `canceled`, `missed`, `busy`… The vocabulary is open-ended, so show a word
    * you do not recognise as it came; `describeCallEnd` turns the word into a short readable
    * phrase.
    */
