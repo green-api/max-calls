@@ -23,6 +23,7 @@ export const VIDEO_BRIDGE: BridgeOptions = { video: true };
  */
 let client: GreenApiVoipClient | null = null;
 let connection: CallsConnection | null = null;
+let call: CallsConnection | null = null;
 
 /** Which credentials the open connection belongs to, so the same ones do not reopen it. */
 let openedFor = '';
@@ -35,6 +36,12 @@ const listeners = new Set<(connection: CallsConnection | null) => void>();
 
 function publish(): void {
   listeners.forEach((listener) => listener(connection));
+}
+
+const callListeners = new Set<(call: CallsConnection | null) => void>();
+
+function publishCall(): void {
+  callListeners.forEach((listener) => listener(call));
 }
 
 /**
@@ -152,7 +159,7 @@ export interface CameraState {
 }
 
 export function getCameraState(): CameraState {
-  return { available: Boolean(connection?.hasVideoBridge), on: Boolean(connection?.cameraOn) };
+  return { available: Boolean(call?.hasVideoBridge), on: Boolean(call?.cameraOn) };
 }
 
 const cameraListeners = new Set<(state: CameraState) => void>();
@@ -181,7 +188,7 @@ function publishCamera(): void {
  * way off the picture stops first, so that nothing is sent a moment longer than was meant.
  */
 export async function setCameraOn(on: boolean): Promise<boolean> {
-  const target = connection;
+  const target = call;
   const api = client;
 
   if (!target || !api) {
@@ -191,10 +198,10 @@ export async function setCameraOn(on: boolean): Promise<boolean> {
   try {
     if (on) {
       await target.startCamera();
-      await api.startVideo();
+      await api.startVideo(target.callId);
     } else {
       await target.stopCamera();
-      await api.stopVideo();
+      await api.stopVideo(target.callId);
     }
   } finally {
     publishCamera();
@@ -225,17 +232,22 @@ function rememberStatus(target: CallsConnection): void {
     const detail = (event as CustomEvent<{ reason: string; permanent?: boolean }>).detail;
 
     status = { connected: false, reason: detail.reason, permanent: detail.permanent };
-    // A drop during a call takes the bridge with it and stops the microphone's tracks, with
-    // no event of its own. Saying so here is what stops the control offering to mute a
-    // microphone that is no longer running.
-    publishMicrophone();
-    publishCamera();
   });
 }
 
 function rememberStreams(target: CallsConnection): void {
+  // A drop during a call takes the bridge with it and stops the microphone's tracks, with
+  // no event of its own. Saying so here is what stops the control offering to mute a
+  // microphone that is no longer running.
+  target.addEventListener('disconnect', () => {
+    if (target === call) {
+      publishMicrophone();
+      publishCamera();
+    }
+  });
+
   target.addEventListener('local-stream-ready', (event) => {
-    if (target === connection) {
+    if (target === call) {
       localStream = (event as CustomEvent<MediaStream>).detail;
       // Not necessarily a new call: the library raises the bridge again after a socket drop
       // without ever ending the one in progress, and hands out a fresh microphone. So the
@@ -252,7 +264,7 @@ function rememberStreams(target: CallsConnection): void {
   });
 
   target.addEventListener('remote-stream-ready', (event) => {
-    if (target === connection) {
+    if (target === call) {
       remoteStream = (event as CustomEvent<MediaStream>).detail;
     }
   });
@@ -261,32 +273,72 @@ function rememberStreams(target: CallsConnection): void {
   // still shows it as on, and a peer looking at a frozen picture deserves better: the call
   // is told, and the button goes back to offering the camera.
   target.addEventListener('camera-ended', () => {
-    if (target === connection) {
-      void client?.stopVideo().catch(() => undefined);
+    if (target === call) {
+      void client?.stopVideo(target.callId).catch(() => undefined);
       publishCamera();
     }
   });
+
+  target.addEventListener('end-call', () => queueMicrotask(() => dropCall(target)));
+}
+
+function dropCall(target = call): void {
+  target?.close();
+
+  if (!target || target !== call) {
+    return;
+  }
 
   // The streams belong to one call: keeping them past its end would hand the next call
   // the previous peer's audio.
   // The call is over for real here — this is the one place the mute is forgotten, so that
   // it never carries into the next call, and never lifts inside this one.
-  target.addEventListener('end-call', () => {
-    if (target === connection) {
-      localStream = null;
-      remoteStream = null;
-      microphoneMuted = false;
-      publishMicrophone();
-      publishCamera();
-    }
-  });
+  call = null;
+  localStream = null;
+  remoteStream = null;
+  microphoneMuted = false;
+  publishMicrophone();
+  publishCamera();
+  publishCall();
+}
+
+export async function carryCall(callId: string, options = VIDEO_BRIDGE): Promise<void> {
+  const api = getClient();
+
+  dropCall();
+
+  const target = api.connectCalls(callId);
+
+  call = target;
+  rememberStreams(target);
+  publishCall();
+
+  try {
+    await target.startBridge(options);
+  } catch (error) {
+    dropCall(target);
+    void api.hangUp(callId).catch(() => undefined);
+
+    throw error;
+  }
+}
+
+export function getCall(): CallsConnection | null {
+  return call;
+}
+
+export function onCallChange(listener: (call: CallsConnection | null) => void): () => void {
+  callListeners.add(listener);
+
+  return () => {
+    callListeners.delete(listener);
+  };
 }
 
 /**
  * Opens the calls connection for these credentials, closing whatever was open before.
  *
- * The connection is a WebSocket that reports call state and carries the WebRTC audio
- * bridge; it is the only object that emits call events.
+ * The connection is a WebSocket that reports call state.
  */
 export function openVoip(options: GreenApiVoipClientOptions): CallsConnection {
   const key = keyOf(options);
@@ -305,7 +357,6 @@ export function openVoip(options: GreenApiVoipClientOptions): CallsConnection {
   connection = client.connectCalls();
   status = { connected: false };
   rememberStatus(connection);
-  rememberStreams(connection);
   publish();
 
   return connection;
@@ -313,15 +364,12 @@ export function openVoip(options: GreenApiVoipClientOptions): CallsConnection {
 
 /** Closes the connection and forgets the client. */
 export function closeVoip(): void {
+  dropCall();
   connection?.close();
   connection = null;
   client = null;
   openedFor = '';
-  localStream = null;
-  remoteStream = null;
-  microphoneMuted = false;
   status = { connected: false };
-  publishMicrophone();
   publish();
 }
 

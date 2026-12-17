@@ -1,6 +1,6 @@
 import { FC, useEffect, useState } from 'react';
 
-import { CallInfo, CallState } from '@green-api/max-api-calls-client-js';
+import { CallInfo, CallsConnection } from '@green-api/max-api-calls-client-js';
 import { Layout } from 'antd';
 import { Outlet, useNavigate } from 'react-router-dom';
 
@@ -11,8 +11,13 @@ import { useAppSelector } from 'hooks/redux';
 import { useActions } from 'hooks/useActions';
 import { useCallsConnection } from 'hooks/useCallsConnection';
 import { Routes } from 'router/routes';
+import { selectHasActiveCall } from 'store/slices/call-slice';
 import { selectAuth, selectCredentials } from 'store/slices/user-slice';
-import { VIDEO_BRIDGE, getClient } from 'voip';
+import { carryCall, getClient } from 'voip';
+
+const isRinging = (connection: CallsConnection, callId: string): boolean =>
+  (connection.state?.state === 'inc-call' && connection.state.info?.id === callId) ||
+  connection.calls.some((call) => call.callId === callId && call.state === 'inc-call');
 
 const BaseLayout: FC = () => {
   const { idInstance, apiTokenInstance, apiUrl } = useAppSelector(selectCredentials);
@@ -23,7 +28,9 @@ const BaseLayout: FC = () => {
   const { setHasActiveCall } = useActions();
   const connection = useCallsConnection();
 
-  const [incoming, setIncoming] = useState<CallInfo | null>(null);
+  const hasActiveCall = useAppSelector(selectHasActiveCall);
+
+  const [ringing, setRinging] = useState<CallInfo[]>([]);
 
   useEffect(() => {
     if (!isAuth || !idInstance || !apiTokenInstance || !apiUrl) {
@@ -36,40 +43,42 @@ const BaseLayout: FC = () => {
       return;
     }
 
-    const onIncoming = (event: Event) => setIncoming((event as CustomEvent<CallInfo>).detail);
+    const onIncoming = (event: Event) => {
+      const info = (event as CustomEvent<CallInfo>).detail;
+
+      setRinging((list) => [...list, info]);
+    };
 
     // The caller gave up, or another device answered: the prompt has to go by itself, or it
     // would sit there offering a call that no longer exists.
-    const onEnded = () => setIncoming(null);
+    const prune = () => setRinging((list) => list.filter((call) => isRinging(connection, call.id)));
 
-    const onState = (event: Event) => {
-      const state = (event as CustomEvent<CallState>).detail;
-
-      if (state.state !== 'inc-call') {
-        setIncoming(null);
-      }
-    };
+    const pruneOn = ['state', 'calls', 'end-call', 'disconnect'];
 
     connection.addEventListener('incoming-call', onIncoming);
-    connection.addEventListener('end-call', onEnded);
-    connection.addEventListener('state', onState);
+    pruneOn.forEach((type) => connection.addEventListener(type, prune));
 
     return () => {
       connection.removeEventListener('incoming-call', onIncoming);
-      connection.removeEventListener('end-call', onEnded);
-      connection.removeEventListener('state', onState);
+      pruneOn.forEach((type) => connection.removeEventListener(type, prune));
+      setRinging([]);
     };
   }, [connection]);
+
+  const incoming = hasActiveCall ? undefined : ringing[0];
+
+  const dismiss = (callId: string) =>
+    setRinging((list) => list.filter((call) => call.id !== callId));
 
   // Answering is two steps: accept tells the server, and the bridge is what actually carries
   // the sound. Signalling comes first — an offer without a call is refused. The camera stays
   // off whatever the caller started with: it is turned on from the call screen.
-  const onAccept = async () => {
-    setIncoming(null);
+  const onAccept = async (callId: string) => {
+    dismiss(callId);
 
     try {
-      await getClient().accept();
-      await connection?.startBridge(VIDEO_BRIDGE);
+      await getClient().accept(callId);
+      await carryCall(callId);
 
       setHasActiveCall(true);
       navigate(`/call/${idInstance}`);
@@ -78,11 +87,11 @@ const BaseLayout: FC = () => {
     }
   };
 
-  const onReject = async () => {
-    setIncoming(null);
+  const onReject = async (callId: string) => {
+    dismiss(callId);
 
     try {
-      await getClient().reject();
+      await getClient().reject(callId);
     } catch (err) {
       notifyError(err);
     }
@@ -94,7 +103,14 @@ const BaseLayout: FC = () => {
       <Layout.Content>
         <Outlet />
       </Layout.Content>
-      {incoming && <IncomingCall info={incoming} onAccept={onAccept} onReject={onReject} />}
+      {incoming && (
+        <IncomingCall
+          key={incoming.id}
+          info={incoming}
+          onAccept={() => onAccept(incoming.id)}
+          onReject={() => onReject(incoming.id)}
+        />
+      )}
     </Layout>
   );
 };

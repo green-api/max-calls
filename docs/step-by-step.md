@@ -458,10 +458,22 @@ has signed in — and a re-render must not open a second socket. In the example 
 [`src/voip/index.ts`](../examples/react/src/voip/index.ts), outside the component tree:
 opening is idempotent, and components subscribe to the connection rather than create one.
 
+### A connection for each call
+
+An instance allowed several calls at once may be talking in one browser while another dials
+or answers. So the example never speaks of "the call of the instance". The connection opened
+at sign-in only watches: it shows whether the socket is up and announces the incoming calls.
+The call a page takes gets a connection of its own, `client.connectCalls(callId)` — the
+`callId` comes from `dial()` or from the `incoming-call` event — and `accept`, `reject` and
+`hangUp` name the call by the same id. That connection carries the state, the streams and the
+end of this one call, and the call screen subscribes to it
+([`src/hooks/useCall.ts`](../examples/react/src/hooks/useCall.ts)). While a page is in a
+call, a new incoming call is left to ring for the others.
+
 ### What has already happened by the time a component mounts
 
-`dial()` and `accept()` are awaited, then `startAudioBridge()`, and only then does the app
-navigate to the call screen. So by the time the audio elements exist, `local-stream-ready`
+`dial()` and `accept()` are awaited, then the bridge of the call's connection, and only then
+does the app navigate to the call screen. So by the time the audio elements exist, `local-stream-ready`
 and `remote-stream-ready` have already fired. A component that only subscribes to them hears
 nothing at all — the events are gone.
 

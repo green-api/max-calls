@@ -83,6 +83,7 @@ const incomingFieldset = $('incomingFieldset');
 const incomingCallInfo = $('incomingCallInfo');
 const activeCallFieldset = $('activeCallFieldset');
 const connectMediaButton = $('connectMediaButton');
+const hangUpButton = $('hangUpButton');
 const remoteAudio = $('remoteAudio');
 const cameraButton = $('cameraButton');
 const acceptVideoButton = $('acceptVideoButton');
@@ -96,37 +97,54 @@ const VIDEO_BRIDGE = { video: true };
 
 let client = null;
 let calls = null;
+let call = null;
+const ringing = new Map();
 
-// Each block is shown only for the states it belongs to. The state comes from
-// CallsConnection.state, which the server sends on connect and on every change.
-function render(kind) {
-  show(dialFieldset, kind === 'idle');
-  show(incomingFieldset, kind === 'inc-call');
-  show(activeCallFieldset, kind === 'inc-call' || kind === 'out-call' || kind === 'on-call');
+const isTalking = (connection) => ['out-call', 'on-call'].includes(connection?.state?.state);
+
+function incomingCall() {
+  return call ? undefined : ringing.values().next().value;
 }
 
-// The call is already running on the server (out-call/on-call) but this tab has no
-// WebRTC bridge: either the page was reloaded mid-call, or the socket is restoring
-// itself (see calls-connection.ts) and the button is not needed.
-// Not shown for inc-call — "Accept" is already there.
-function refreshConnectMediaButton() {
-  const kind = calls?.state?.state;
-  const needsManualConnect = (kind === 'out-call' || kind === 'on-call') && !calls.hasAudioBridge;
-  show(connectMediaButton, needsManualConnect);
+function strayCallId() {
+  return !call && isTalking(calls) ? calls.state.info?.id : undefined;
+}
+
+// Each block is shown only for the states it belongs to.
+function render() {
+  const incoming = incomingCall();
+  const stray = Boolean(strayCallId());
+  const kind = call ? (call.state?.state ?? 'connecting') : incoming ? 'inc-call' : 'idle';
+
+  stateSpan.textContent = kind;
+  stateSpan.classList.toggle('incoming', kind === 'inc-call');
+  show(dialFieldset, kind === 'idle');
+  show(incomingFieldset, Boolean(incoming));
+  incomingCallInfo.textContent = incoming ? `${incoming.name} (${incoming.wid})` : '';
+  show(activeCallFieldset, Boolean(call) || stray);
+  show(hangUpButton, Boolean(call));
+  show(connectMediaButton, stray || (isTalking(call) && !call.hasAudioBridge));
+  refreshVideo();
 }
 
 // The video controls follow two things: the state frame (does the call take video, has the
 // peer turned a camera on) and the bridge of this tab (is our camera being sent).
 function refreshVideo() {
-  const state = calls?.state;
+  const state = call?.state;
   const talking = state?.state === 'on-call';
-  const cameraOn = Boolean(calls?.cameraOn);
+  const cameraOn = Boolean(call?.cameraOn);
 
-  show(cameraButton, talking && Boolean(calls?.hasVideoBridge));
+  show(cameraButton, talking && Boolean(call?.hasVideoBridge));
   cameraButton.textContent = cameraOn ? 'Camera off' : 'Camera on';
   show(acceptVideoButton, talking && Boolean(state?.videoRequested));
   show(videoRow, Boolean(state?.video) || cameraOn);
   show(localVideo, cameraOn);
+}
+
+function clearMedia() {
+  remoteAudio.srcObject = null;
+  remoteVideo.srcObject = null;
+  localVideo.srcObject = null;
 }
 
 function resetUi() {
@@ -139,12 +157,82 @@ function resetUi() {
   show(cameraButton, false);
   show(acceptVideoButton, false);
   show(videoRow, false);
-  remoteVideo.srcObject = null;
-  localVideo.srcObject = null;
+  clearMedia();
   stateSpan.textContent = '-';
   stateSpan.classList.remove('incoming');
   incomingCallInfo.textContent = '';
-  remoteAudio.srcObject = null;
+}
+
+function isRinging(callId) {
+  const main = calls?.state;
+  return (
+    (main?.state === 'inc-call' && main.info?.id === callId) ||
+    Boolean(calls?.calls.some((item) => item.callId === callId && item.state === 'inc-call'))
+  );
+}
+
+function pruneRinging() {
+  for (const callId of ringing.keys()) {
+    if (!isRinging(callId)) ringing.delete(callId);
+  }
+  render();
+}
+
+function dropCall(target = call) {
+  target?.close();
+  if (!target || target !== call) return;
+  call = null;
+  clearMedia();
+  render();
+}
+
+function carryCall(callId) {
+  dropCall();
+  const target = client.connectCalls(callId);
+  call = target;
+
+  target.addEventListener('error', (event) => log('error: call:', event.detail.message));
+  target.addEventListener('disconnect', (event) => {
+    if (event.detail.permanent) dropCall(target);
+  });
+
+  target.addEventListener('state', (event) => {
+    log('state:', event.detail);
+    render();
+  });
+
+  target.addEventListener('end-call', (event) => {
+    const { reason, cause } = event.detail;
+    // The server's word is kept next to the readable phrase: the word is what the logs name.
+    const why = describeCallEnd(cause) || (reason === 'connection-lost' ? 'connection lost' : '');
+    log(why ? `call ended: ${why}` : 'call ended', cause ? `(${cause})` : '');
+    dropCall(target);
+  });
+
+  // Fired again when the camera goes on or off: the stream is the same, its tracks are not.
+  target.addEventListener('local-stream-ready', (event) => {
+    log('local-stream-ready', target.cameraOn ? '(microphone and camera)' : '(microphone)');
+    localVideo.srcObject = event.detail;
+    refreshVideo();
+  });
+  // The camera went away by itself. The call still shows it as on, so the call is told.
+  target.addEventListener('camera-ended', () => {
+    log('camera: stopped on its own');
+    client.stopVideo(callId).catch((error) => log('error: stopVideo:', error.message));
+    refreshVideo();
+  });
+  // One stream carries the peer's sound and picture. The sound plays in the audio element,
+  // so the video element stays muted, or the peer would be heard twice.
+  target.addEventListener('remote-stream-ready', (event) => {
+    remoteAudio.srcObject = event.detail;
+    remoteAudio.play().catch(() => {});
+    remoteVideo.srcObject = event.detail;
+    remoteVideo.play().catch(() => {});
+    render();
+  });
+
+  render();
+  return target;
 }
 
 $('connectButton').addEventListener('click', () => {
@@ -163,6 +251,7 @@ $('connectButton').addEventListener('click', () => {
   calls = client.connectCalls();
   calls.addEventListener('connect', () => log('calls: connect'));
   calls.addEventListener('disconnect', (event) => {
+    pruneRinging();
     if (event.detail.permanent) {
       log('refused by the server:', event.detail.reason, `(code ${event.detail.code})`);
       log('there will be no reconnect: calls are unavailable for this instance');
@@ -175,60 +264,27 @@ $('connectButton').addEventListener('click', () => {
   calls.addEventListener('error', (event) => log('error: calls:', event.detail.message));
 
   calls.addEventListener('state', (event) => {
-    const kind = event.detail.state;
-    stateSpan.textContent = kind;
-    stateSpan.classList.toggle('incoming', kind === 'inc-call');
-    log('state:', event.detail);
-    render(kind);
-    refreshConnectMediaButton();
-    refreshVideo();
+    log('instance:', event.detail);
+    pruneRinging();
   });
+  calls.addEventListener('calls', (event) => {
+    log('calls:', event.detail.map((item) => `${item.callId} ${item.state}`).join(', ') || 'none');
+    pruneRinging();
+  });
+  calls.addEventListener('end-call', pruneRinging);
 
   calls.addEventListener('incoming-call', (event) => {
-    const info = event.detail;
-    incomingCallInfo.textContent = `${info.name} (${info.wid})`;
-  });
-
-  calls.addEventListener('end-call', (event) => {
-    const { reason, cause } = event.detail;
-    // The server's word is kept next to the readable phrase: the word is what the logs name.
-    const why = describeCallEnd(cause) || (reason === 'connection-lost' ? 'connection lost' : '');
-    log(why ? `call ended: ${why}` : 'call ended', cause ? `(${cause})` : '');
-    incomingCallInfo.textContent = '';
-    remoteAudio.srcObject = null;
-    remoteVideo.srcObject = null;
-    localVideo.srcObject = null;
-    refreshVideo();
-  });
-
-  // Fired again when the camera goes on or off: the stream is the same, its tracks are not.
-  calls.addEventListener('local-stream-ready', (event) => {
-    log('local-stream-ready', calls.cameraOn ? '(microphone and camera)' : '(microphone)');
-    localVideo.srcObject = event.detail;
-    refreshVideo();
-  });
-  // The camera went away by itself. The call still shows it as on, so the call is told.
-  calls.addEventListener('camera-ended', () => {
-    log('camera: stopped on its own');
-    client.stopVideo().catch((error) => log('error: stopVideo:', error.message));
-    refreshVideo();
-  });
-  // One stream carries the peer's sound and picture. The sound plays in the audio element,
-  // so the video element stays muted, or the peer would be heard twice.
-  calls.addEventListener('remote-stream-ready', (event) => {
-    remoteAudio.srcObject = event.detail;
-    remoteAudio.play().catch(() => {});
-    remoteVideo.srcObject = event.detail;
-    remoteVideo.play().catch(() => {});
-    refreshConnectMediaButton();
-    refreshVideo();
+    ringing.set(event.detail.id, event.detail);
+    render();
   });
 });
 
 $('resetButton').addEventListener('click', () => {
+  dropCall();
   calls?.close();
   client = null;
   calls = null;
+  ringing.clear();
   resetUi();
 });
 
@@ -241,18 +297,20 @@ $('resetButton').addEventListener('click', () => {
 // A failed bridge does not cancel the call: the server keeps it, and the
 // "Join the call audio" button raises the bridge again.
 async function thenBridge(action, actionErrorPrefix, bridgeOptions) {
+  let callId;
   try {
-    await action();
+    callId = await action();
   } catch (error) {
     log(`error: ${actionErrorPrefix}:`, error.message);
     return;
   }
+  const target = carryCall(callId);
   try {
-    await calls.startBridge(bridgeOptions);
+    await target.startBridge(bridgeOptions);
   } catch (error) {
     log('error: startBridge:', error.message);
   }
-  refreshVideo();
+  render();
 }
 
 // A video call starts with our camera on: the server is told by `video` in the dial, and the
@@ -266,21 +324,27 @@ $('dialButton').addEventListener('click', () => {
 // An incoming call is answered with the camera off, whatever the caller started it with: the
 // camera is turned on by its own button.
 $('acceptButton').addEventListener('click', () => {
-  thenBridge(() => client.accept(), 'accept', VIDEO_BRIDGE);
+  const callId = incomingCall()?.id;
+  if (!callId) return;
+  ringing.delete(callId);
+
+  thenBridge(() => client.accept(callId).then(() => callId), 'accept', VIDEO_BRIDGE);
 });
 
 // The camera is two things at once: the picture, which the bridge sends, and the word to the
 // call that the camera is on, without which the peers are not shown the picture.
 cameraButton.addEventListener('click', async () => {
+  const target = call;
+  if (!target) return;
   cameraButton.disabled = true;
   try {
-    if (calls.cameraOn) {
-      await calls.stopCamera();
-      await client.stopVideo();
+    if (target.cameraOn) {
+      await target.stopCamera();
+      await client.stopVideo(target.callId);
       log('camera: off');
     } else {
-      await calls.startCamera();
-      await client.startVideo();
+      await target.startCamera();
+      await client.startVideo(target.callId);
       log('camera: on');
     }
   } catch (error) {
@@ -293,31 +357,41 @@ cameraButton.addEventListener('click', async () => {
 
 // The peer has turned a camera on and this side takes no video yet.
 acceptVideoButton.addEventListener('click', () => {
-  client.acceptVideo().catch((error) => log('error: acceptVideo:', error.message));
+  if (!call) return;
+  client.acceptVideo(call.callId).catch((error) => log('error: acceptVideo:', error.message));
 });
 
 // The call is already running on the server (the page was reloaded mid-conversation, say)
 // and this tab has no WebRTC bridge yet — so just raise the bridge, without dial/accept
 // (the call is active anyway).
 connectMediaButton.addEventListener('click', async () => {
+  const strayId = strayCallId();
+  const target = call ?? (strayId ? carryCall(strayId) : null);
+  if (!target) return;
   connectMediaButton.disabled = true;
   try {
-    await calls.startBridge(VIDEO_BRIDGE);
+    await target.startBridge(VIDEO_BRIDGE);
     log('audio bridge: joined manually');
   } catch (error) {
     log('error: connectMedia:', error.message);
+    if (strayId) dropCall(target);
   } finally {
     connectMediaButton.disabled = false;
-    refreshConnectMediaButton();
+    render();
   }
 });
 
 $('rejectButton').addEventListener('click', () => {
-  client.reject().catch((error) => log('error: reject:', error.message));
+  const callId = incomingCall()?.id;
+  if (!callId) return;
+  ringing.delete(callId);
+  render();
+  client.reject(callId).catch((error) => log('error: reject:', error.message));
 });
 
 $('hangUpButton').addEventListener('click', () => {
-  client.hangUp().catch((error) => log('error: hangUp:', error.message));
+  if (!call) return;
+  client.hangUp(call.callId).catch((error) => log('error: hangUp:', error.message));
 });
 
 $('clearLogButton').addEventListener('click', () => {

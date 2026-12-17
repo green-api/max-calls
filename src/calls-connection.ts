@@ -291,6 +291,13 @@ export class CallsConnection extends EventTarget {
       await this.#attachCamera().catch((error: unknown) => this.#reportError(error));
     }
 
+    if (!this.#socket.connected) {
+      await new Promise((resolve) => {
+        this.#socket.addEventListener('connect', resolve, { once: true });
+      });
+    }
+    if (this.#peerConnection !== pc) return;
+
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     this.#socket.send({ type: 'offer', offer });
@@ -478,20 +485,21 @@ export class CallsConnection extends EventTarget {
 
   #onSocketDisconnect(reason: string, code?: number, permanent?: boolean): void {
     const prevKind = this.#state?.state;
+    const hadBridge = this.#peerConnection !== null;
     // The list is sent anew on reconnect, and a call still ringing then is reported again.
     this.#calls = [];
     this.#announced.clear();
+    if (this.#pendingBridge) {
+      // An unfinished offer/answer over a dead socket will never be answered.
+      const pending = this.#pendingBridge;
+      this.#pendingBridge = null;
+      pending.reject(new Error('Socket disconnected during negotiation'));
+    }
+    this.#teardownBridge(false);
     if (prevKind && isCallState(prevKind)) {
       // The bridge does not outlive the socket, so it is closed locally. If it really was
       // up, wait for the reconnect and re-establish it instead of calling the call over.
-      this.#resumePending = this.#peerConnection !== null;
-      if (this.#pendingBridge) {
-        // An unfinished offer/answer over a dead socket will never be answered.
-        const pending = this.#pendingBridge;
-        this.#pendingBridge = null;
-        pending.reject(new Error('Socket disconnected during negotiation'));
-      }
-      this.#teardownBridge(false);
+      this.#resumePending = hadBridge;
       // Waiting for a reconnect only makes sense if one is coming; after a refusal it is not.
       if (permanent) {
         this.#resumePending = false;

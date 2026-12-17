@@ -12,7 +12,7 @@ import PeerAvatar from 'components/peer-avatar';
 import StreamVisualizer from 'components/stream-visualizer';
 import { useAppSelector } from 'hooks/redux';
 import { useActions } from 'hooks/useActions';
-import { useCallsConnection } from 'hooks/useCallsConnection';
+import { useCall } from 'hooks/useCall';
 import { LOCAL_VIDEO, REMOTE_VIDEO, useVoip } from 'hooks/useVoip';
 import { Routes } from 'router/routes';
 import { useGetContactsQuery } from 'services/endpoints';
@@ -70,7 +70,7 @@ const Call: FC = () => {
   const [status, setStatus] = useState('Connecting…');
   const [peerName, setPeerName] = useState('');
   const [peerChatId, setPeerChatId] = useState('');
-  const connection = useCallsConnection();
+  const connection = useCall();
 
   const credentials = useAppSelector(selectCredentials);
   // Served from the cache the main screen already filled; the call screen only reads it.
@@ -164,7 +164,7 @@ const Call: FC = () => {
   // not the app's — a picture nobody asked for is a surprise in the wrong direction.
   const onShowVideo = async () => {
     try {
-      await getClient().acceptVideo();
+      await getClient().acceptVideo(connection?.callId);
     } catch (err) {
       notifyError(err);
     }
@@ -185,7 +185,10 @@ const Call: FC = () => {
 
   const onClickEndCall = async () => {
     try {
-      await getClient().hangUp();
+      if (connection?.callId) {
+        await getClient().hangUp(connection.callId);
+      }
+
       setHasActiveCall(false);
     } catch (err) {
       notifyError(err);

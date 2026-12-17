@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useCallsConnection } from './useCallsConnection';
+import { useCall } from './useCall';
 import { getMediaStreams } from 'voip';
 
 export const LOCAL_VIDEO = 'LOCAL_VIDEO';
@@ -16,7 +16,7 @@ export const REMOTE_VIDEO = 'REMOTE_VIDEO';
  * was waiting for. Relying on one direction alone is what leaves a call silent.
  */
 export const useVoip = () => {
-  const connection = useCallsConnection();
+  const connection = useCall();
   const [clients, setClients] = useState<string[]>([]);
 
   const peerMediaElements = useRef<Record<string, HTMLVideoElement | HTMLAudioElement | null>>({
