@@ -381,7 +381,9 @@ The `end-call` event fires when a call that was in progress is over. `event.deta
 * `call-ended` — the server ended the call: the other party hung up or declined, nobody answered, and so on;
 * `connection-lost` — our WebSocket dropped during the call and could not be resumed.
 
-For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `hungup` (a party hung up), `rejected` (the call was declined), `canceled` (the caller gave up before an answer), `missed` (nobody answered), `busy`. The vocabulary is open: show an unknown word as is rather than dropping it. `describeCallEnd(cause)` from the library turns the word into a short phrase for a person. `cause` is absent when the server gave no reason and always absent for `connection-lost`.
+For `call-ended` the detail may also carry `cause` — the server's own word for what happened, passed through as is. Known values: `hungup` (a party hung up), `rejected` (the call was declined), `canceled` (the caller gave up before an answer), `missed` (nobody answered), `busy`. The vocabulary is open: show an unknown word as is rather than dropping it. `describeCallEnd(cause)` from the library turns the word into a short phrase for a person. `cause` is absent when the server gave no reason and always absent for `connection-lost`. `event.detail.callId` names the call that ended.
+
+A call can be over before its audio is raised: the other party declines the moment it rings, say. `startBridge` then fails with `CallEndedError` — its `cause` is the same word — and the connection opened for that call fires `end-call` as usual. Treat it as the end of a call, not as a failure.
 
 ```javascript
 calls.addEventListener('end-call', (event) => {

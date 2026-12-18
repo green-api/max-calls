@@ -23,6 +23,7 @@ export function phoneToChatId(phone: string): string {
 
 export class GreenApiVoipClient {
   readonly #rest: GreenApiRestClient;
+  readonly #ended = new Map<string, string | undefined>();
 
   public constructor(options: GreenApiVoipClientOptions) {
     this.#rest = new GreenApiRestClient(options);
@@ -84,6 +85,6 @@ export class GreenApiVoipClient {
    * closes itself when the call ends: one such connection per call run at the same time.
    */
   public connectCalls(callId?: string): CallsConnection {
-    return new CallsConnection(this.#rest, callId);
+    return new CallsConnection(this.#rest, callId, this.#ended);
   }
 }

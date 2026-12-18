@@ -11,6 +11,11 @@ export declare interface BridgeOptions {
     videoSlots?: number;
 }
 
+export declare class CallEndedError extends Error {
+    readonly cause?: string;
+    constructor(cause?: string);
+}
+
 export declare interface CallInfo {
     id: string;
     /** The chat id of the peer: `12345678`, or `-123456789012345` for a call in a group chat. */
@@ -45,7 +50,7 @@ export declare interface CallsConnection extends EventTarget {
 
 export declare class CallsConnection extends EventTarget {
     #private;
-    constructor(rest: GreenApiRestClient, callId?: string);
+    constructor(rest: GreenApiRestClient, callId?: string, ended?: Map<string, string | undefined>);
     get state(): CallState | null;
     /** The call this connection was opened for; `undefined` when it follows the main call. */
     get callId(): string | undefined;
@@ -108,6 +113,7 @@ export declare interface CallsConnectionEventMap {
     'end-call': CustomEvent<{
         reason: 'call-ended' | 'connection-lost';
         cause?: string;
+        callId?: string;
     }>;
     /**
      * The microphone, and the camera once it is on. Fired again with the same stream whenever

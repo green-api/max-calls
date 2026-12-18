@@ -32,3 +32,15 @@ export function describeCallEnd(cause?: string): string {
 
   return CALL_END_TEXT[key] ?? key.replace(/_/g, ' ');
 }
+
+export class CallEndedError extends Error {
+  public readonly cause?: string;
+
+  public constructor(cause?: string) {
+    const why = describeCallEnd(cause);
+
+    super(why ? `Call ended: ${why}` : 'Call ended');
+    this.name = 'CallEndedError';
+    this.cause = cause;
+  }
+}

@@ -1,3 +1,4 @@
+import { CallEndedError } from '@green-api/max-api-calls-client-js';
 import { CloseRounded, Phone } from '@mui/icons-material';
 import { notification } from 'antd';
 
@@ -29,6 +30,12 @@ export const isQuotaError = (err: unknown) =>
 /** The quota refusal gets its own card; every other failure keeps antd's standard toast. */
 export const notifyError = (err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
+
+  if (err instanceof CallEndedError) {
+    notification.info({ message, duration: 10 });
+
+    return;
+  }
 
   if (!isQuotaError(err)) {
     notification.error({ message: 'Something went wrong', description: message, duration: 10 });

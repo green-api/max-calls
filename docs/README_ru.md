@@ -172,6 +172,7 @@ calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (завершил сервер) либо 'connection-lost'
   // cause: слово сервера — 'hungup', 'rejected', 'missed', 'busy', …
+  // Если звонок закончился раньше, чем поднят звук, startBridge завершится ошибкой CallEndedError.
   console.log('Звонок завершён.', cause ?? '');
 });
 ```

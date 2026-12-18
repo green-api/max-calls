@@ -1,4 +1,5 @@
 import {
+  CallEndedError,
   GreenApiVoipClient,
   describeCallEnd,
   phoneToChatId,
@@ -308,7 +309,7 @@ async function thenBridge(action, actionErrorPrefix, bridgeOptions) {
   try {
     await target.startBridge(bridgeOptions);
   } catch (error) {
-    log('error: startBridge:', error.message);
+    if (!(error instanceof CallEndedError)) log('error: startBridge:', error.message);
   }
   render();
 }

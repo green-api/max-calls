@@ -176,6 +176,7 @@ calls.addEventListener('end-call', (event) => {
   const { reason, cause } = event.detail;
   // reason: 'call-ended' (the server ended it) or 'connection-lost'
   // cause: the server's own word — 'hungup', 'rejected', 'missed', 'busy', …
+  // A call that ended before its audio was raised makes startBridge fail with CallEndedError.
   console.log('Call ended.', cause ?? '');
 });
 ```

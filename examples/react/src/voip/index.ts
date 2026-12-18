@@ -1,5 +1,6 @@
 import {
   BridgeOptions,
+  CallEndedError,
   CallsConnection,
   GreenApiVoipClient,
   GreenApiVoipClientOptions,
@@ -317,7 +318,10 @@ export async function carryCall(callId: string, options = VIDEO_BRIDGE): Promise
     await target.startBridge(options);
   } catch (error) {
     dropCall(target);
-    void api.hangUp(callId).catch(() => undefined);
+
+    if (!(error instanceof CallEndedError)) {
+      void api.hangUp(callId).catch(() => undefined);
+    }
 
     throw error;
   }
