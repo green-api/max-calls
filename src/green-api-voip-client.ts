@@ -1,6 +1,7 @@
 import { CallsConnection } from './calls-connection';
+import { CallsWatcher } from './calls-watcher';
 import { GreenApiRestClient } from './rest-client';
-import { CallState, DialOptions, GreenApiVoipClientOptions } from './types';
+import { CallRecord, DialOptions, GreenApiVoipClientOptions, InstanceCallsState } from './types';
 
 /**
  * The call a command is for. Without a `callId` the command goes to the main call of the
@@ -29,8 +30,14 @@ export class GreenApiVoipClient {
     this.#rest = new GreenApiRestClient(options);
   }
 
-  public getCallState(): Promise<CallState> {
+  public getCallState(): Promise<InstanceCallsState> {
     return this.#rest.get('callsState');
+  }
+
+  public async listCalls(): Promise<CallRecord[]> {
+    const state = await this.getCallState();
+
+    return state.calls ?? [];
   }
 
   public getIceServers(): Promise<RTCIceServer[]> {
@@ -51,7 +58,7 @@ export class GreenApiVoipClient {
     return callId;
   }
 
-  /** Tells the call that our camera is on. The picture itself comes from `startCamera`. */
+  /** Tells the call that our camera is on. The picture itself comes from `setCamera`. */
   public async startVideo(callId?: string): Promise<void> {
     await this.#rest.post('callsVideo', { action: 'start', ...forCall(callId) });
   }
@@ -84,7 +91,13 @@ export class GreenApiVoipClient {
    * the whole list. With a `callId` it carries that one call — its state and its bridge — and
    * closes itself when the call ends: one such connection per call run at the same time.
    */
-  public connectCalls(callId?: string): CallsConnection {
+  public connectCalls(target?: string | { callId?: string }): CallsConnection {
+    const callId = typeof target === 'string' ? target : target?.callId;
+
     return new CallsConnection(this.#rest, callId, this.#ended);
+  }
+
+  public watchCalls(options: { intervalMs?: number } = {}): CallsWatcher {
+    return new CallsWatcher(() => this.listCalls(), options.intervalMs ?? 1000);
   }
 }

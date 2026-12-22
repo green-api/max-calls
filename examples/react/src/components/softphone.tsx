@@ -24,7 +24,7 @@ import { useGetAccountSettingsQuery } from 'services/endpoints';
 import { selectActivePeer, selectAddressing } from 'store/slices/call-slice';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/components/softphone.css';
-import { VIDEO_BRIDGE, carryCall, getClient } from 'voip';
+import { carryCall, getClient } from 'voip';
 
 /** The keypad, in the order a phone has always had it. */
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
@@ -223,7 +223,7 @@ const Softphone: FC = () => {
       // bridge opens the camera as it comes up.
       const callId = await getClient().dial(toDialTarget(addressing, digits), { video });
 
-      await carryCall(callId, { ...VIDEO_BRIDGE, camera: video });
+      await carryCall(callId, { video });
 
       setHasActiveCall(true);
       navigate(`/call/${credentials.idInstance}`);

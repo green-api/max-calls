@@ -110,6 +110,12 @@ const Call: FC = () => {
       });
     };
 
+    const takenHandler = () => {
+      setHasActiveCall(false);
+
+      notification.info({ message: 'The call was taken by another operator', duration: 10 });
+    };
+
     const apply = (state: CallState) => {
       setStatus(state.state === 'on-call' ? 'In call' : 'Ringing…');
       setPeerName(state.info?.name?.trim() ?? '');
@@ -121,6 +127,7 @@ const Call: FC = () => {
     const callStateHandler = (event: Event) => apply((event as CustomEvent<CallState>).detail);
 
     connection.addEventListener('end-call', endCallHandler);
+    connection.addEventListener('taken', takenHandler);
     connection.addEventListener('state', callStateHandler);
 
     // The state frame that started this call arrived before the screen existed.
@@ -130,6 +137,7 @@ const Call: FC = () => {
 
     return () => {
       connection.removeEventListener('end-call', endCallHandler);
+      connection.removeEventListener('taken', takenHandler);
       connection.removeEventListener('state', callStateHandler);
     };
   }, [connection]);

@@ -10,6 +10,12 @@ function isCallState(kind: CallStateKind): boolean {
 }
 
 const CALL_NOT_FOUND_CLOSE = 4404;
+const LEG_TAKEN_CLOSE = 4409;
+const LEG_TAKEN_MESSAGES: ReadonlySet<string> = new Set([
+  'call is held by another operator',
+  'call is taken by another operator',
+]);
+const OPEN_TIMEOUT_MS = 10_000;
 const ENDED_CALLS_KEPT = 32;
 
 export interface CallsConnectionEventMap {
@@ -49,8 +55,8 @@ export interface CallsConnectionEventMap {
    */
   'local-stream-ready': CustomEvent<MediaStream>;
   /**
-   * What the call sends us, as one stream: the audio, and with a video bridge the picture of
-   * the first video slot. Fired once per track that joins the stream.
+   * What the call sends us, as one stream: the audio and the picture of the first video
+   * slot. Fired once per track that joins the stream.
    */
   'remote-stream-ready': CustomEvent<MediaStream>;
   /**
@@ -58,6 +64,8 @@ export interface CallsConnectionEventMap {
    * slot 0 only; a group call fills as many slots as `videoSlots` asked for.
    */
   'remote-video-ready': CustomEvent<{ slot: number; stream: MediaStream }>;
+  'remote-video': CustomEvent<MediaStream>;
+  'camera-unavailable': CustomEvent<{ message: string }>;
   /**
    * The camera stopped on its own: unplugged, taken by another application, cut off by the
    * browser. The picture is no longer sent, but the call still believes the camera is on:
@@ -65,6 +73,7 @@ export interface CallsConnectionEventMap {
    */
   'camera-ended': CustomEvent<undefined>;
   error: CustomEvent<{ message: string }>;
+  taken: CustomEvent<{ callId?: string }>;
 }
 
 export interface CallsConnection extends EventTarget {
@@ -127,9 +136,8 @@ export class CallsConnection extends EventTarget {
   #localStream: MediaStream | null = null;
   #videoTransceivers: RTCRtpTransceiver[] = [];
   #cameraTrack: MediaStreamTrack | null = null;
-  // What the bridge was raised with and whether the camera was on: a bridge raised again
-  // after a socket drop has to come back the same.
-  #bridgeOptions: BridgeOptions = {};
+  // A bridge raised again after a socket drop has to come back the same.
+  #videoSlots = 1;
   #cameraWanted = false;
   #pendingRemoteCandidates: RTCIceCandidateInit[] = [];
   #remoteDescriptionSet = false;
@@ -141,6 +149,7 @@ export class CallsConnection extends EventTarget {
   #refusalReported = false;
   #greeted = false;
   #refusal: string | undefined;
+  #taken = false;
   readonly #ended: Map<string, string | undefined>;
 
   public constructor(
@@ -184,7 +193,7 @@ export class CallsConnection extends EventTarget {
     return this.#peerConnection !== null;
   }
 
-  /** Whether the bridge that is up was raised with video. */
+  /** The same as `hasAudioBridge`. */
   public get hasVideoBridge(): boolean {
     return this.#peerConnection !== null && this.#videoTransceivers.length > 0;
   }
@@ -194,15 +203,12 @@ export class CallsConnection extends EventTarget {
     return this.#cameraTrack !== null;
   }
 
-  /** The audio bridge alone. The same as `startBridge()` without options. */
+  /** The same as `startBridge()` without options. */
   public startAudioBridge(): Promise<void> {
     return this.startBridge();
   }
 
-  /**
-   * Raises the WebRTC bridge of the call: audio, and video when asked for (see
-   * `BridgeOptions`). Resolves once the server has answered.
-   */
+  /** Raises the WebRTC bridge of the call. Resolves once the server has answered. */
   public startBridge(options: BridgeOptions = {}): Promise<void> {
     if (this.#peerConnection || this.#pendingBridge) {
       return Promise.reject(new Error('Audio bridge already starting or active'));
@@ -210,13 +216,15 @@ export class CallsConnection extends EventTarget {
     if (this.#callId && this.#ended.has(this.#callId)) {
       return Promise.reject(new CallEndedError(this.#ended.get(this.#callId)));
     }
-    this.#bridgeOptions = { ...options };
-    this.#cameraWanted = Boolean(options.camera);
+    const camera = Boolean(options.video || options.camera);
+    const force = Boolean(options.force);
+    this.#videoSlots = Math.max(1, Math.floor(options.videoSlots ?? 1)) || 1;
+    this.#cameraWanted = camera;
     return new Promise<void>((resolve, reject) => {
       const pending = { resolve, reject };
       this.#pendingBridge = pending;
-      this.#startBridgeInternal(options, pending).catch((error: unknown) => {
-        if (!this.#pendingBridge) return;
+      this.#startBridgeInternal(camera, force, pending).catch((error: unknown) => {
+        if (this.#pendingBridge !== pending) return;
         this.#pendingBridge = null;
         this.#teardownBridge(false);
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -229,13 +237,22 @@ export class CallsConnection extends EventTarget {
     this.#teardownBridge(true);
   }
 
-  /**
-   * Turns the camera on and sends it into the call. Needs a bridge raised with video. The
-   * call itself is told separately, with `GreenApiVoipClient.startVideo`.
-   */
+  public async setCamera(on: boolean): Promise<void> {
+    if (!this.#peerConnection) {
+      throw new Error('No bridge to put the camera on');
+    }
+    await (on ? this.startCamera() : this.stopCamera());
+  }
+
+  /** Turns the camera on. The call is told separately, with `GreenApiVoipClient.startVideo`. */
   public async startCamera(): Promise<void> {
     this.#cameraWanted = true;
-    await this.#attachCamera();
+    try {
+      await this.#attachCamera();
+    } catch (error) {
+      this.#cameraWanted = false;
+      throw error;
+    }
   }
 
   /** Turns the camera off. The call is told separately, with `GreenApiVoipClient.stopVideo`. */
@@ -254,11 +271,14 @@ export class CallsConnection extends EventTarget {
 
   public close(): void {
     this.#resumePending = false;
+    const pending = this.#pendingBridge;
+    this.#pendingBridge = null;
     this.#teardownBridge(false);
+    pending?.reject(new Error('Connection closed'));
     this.#socket.close();
   }
 
-  async #startBridgeInternal(options: BridgeOptions, pending: object): Promise<void> {
+  async #startBridgeInternal(camera: boolean, force: boolean, pending: object): Promise<void> {
     const localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (this.#pendingBridge !== pending) {
       localStream.getTracks().forEach((track) => track.stop());
@@ -279,15 +299,11 @@ export class CallsConnection extends EventTarget {
     }
     // Video is negotiated up front and the camera is put on the sender later: turning it on
     // or off in the middle of a call then needs no new offer.
-    this.#videoTransceivers = [];
-    if (options.video || options.camera) {
-      const slots = Math.max(1, Math.floor(options.videoSlots ?? 1));
-      this.#videoTransceivers.push(
-        pc.addTransceiver('video', { direction: 'sendrecv', streams: [localStream] }),
-      );
-      for (let slot = 1; slot < slots; slot++) {
-        this.#videoTransceivers.push(pc.addTransceiver('video', { direction: 'recvonly' }));
-      }
+    this.#videoTransceivers = [
+      pc.addTransceiver('video', { direction: 'sendrecv', streams: [localStream] }),
+    ];
+    for (let slot = 1; slot < this.#videoSlots; slot++) {
+      this.#videoTransceivers.push(pc.addTransceiver('video', { direction: 'recvonly' }));
     }
     pc.addEventListener('icecandidate', (event) => {
       if (event.candidate) {
@@ -300,39 +316,57 @@ export class CallsConnection extends EventTarget {
     pc.addEventListener('track', (event) => {
       const slot = this.#videoTransceivers.indexOf(event.transceiver);
       if (slot >= 0) {
-        this.dispatchEvent(
-          new CustomEvent('remote-video-ready', {
-            detail: { slot, stream: new MediaStream([event.track]) },
-          }),
-        );
+        const stream = new MediaStream([event.track]);
+        this.dispatchEvent(new CustomEvent('remote-video-ready', { detail: { slot, stream } }));
+        if (slot === 0) this.dispatchEvent(new CustomEvent('remote-video', { detail: stream }));
       }
       if (slot > 0) return;
       remoteStream.addTrack(event.track);
       this.dispatchEvent(new CustomEvent('remote-stream-ready', { detail: remoteStream }));
     });
 
-    if (options.camera) {
+    if (camera) {
       // A camera that cannot be opened must not cost the call its audio.
-      await this.#attachCamera().catch((error: unknown) => this.#reportError(error));
-    }
-
-    if (!this.#socket.connected) {
-      await new Promise((resolve) => {
-        this.#socket.addEventListener('connect', resolve, { once: true });
+      await this.#attachCamera().catch((error: unknown) => {
+        if (this.#peerConnection !== pc) return;
+        this.#cameraWanted = false;
+        this.dispatchEvent(
+          new CustomEvent('camera-unavailable', {
+            detail: { message: error instanceof Error ? error.message : String(error) },
+          }),
+        );
       });
     }
+
+    await this.#whenOpen();
     if (this.#peerConnection !== pc) return;
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    this.#socket.send({ type: 'offer', offer });
+    this.#socket.send(force ? { type: 'offer', offer, force: true } : { type: 'offer', offer });
+  }
+
+  #whenOpen(): Promise<void> {
+    if (this.#socket.connected) return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      const onConnect = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.#socket.removeEventListener('connect', onConnect);
+        reject(new Error('The calls socket did not open'));
+      }, OPEN_TIMEOUT_MS);
+      this.#socket.addEventListener('connect', onConnect, { once: true });
+    });
   }
 
   async #attachCamera(): Promise<void> {
     const pc = this.#peerConnection;
     const sender = this.#videoTransceivers[0]?.sender;
     if (!pc || !sender) {
-      throw new Error('The bridge carries no video: raise it with startBridge({ video: true })');
+      throw new Error('No bridge to put the camera on');
     }
     if (this.#cameraTrack) return;
 
@@ -419,6 +453,13 @@ export class CallsConnection extends EventTarget {
         if (!this.#greeted) {
           this.#refusal = message.message;
           return;
+        }
+        if (LEG_TAKEN_MESSAGES.has(message.message)) {
+          if (this.#callId) {
+            this.#onTaken(message.message);
+            return;
+          }
+          if (!this.#pendingBridge) this.#teardownBridge(false);
         }
         if (this.#pendingBridge) {
           const pending = this.#pendingBridge;
@@ -518,14 +559,32 @@ export class CallsConnection extends EventTarget {
 
   async #resumeAudioBridge(): Promise<void> {
     try {
-      // The same bridge as before the drop: with video if it had it, the camera on if it was.
-      await this.startBridge({ ...this.#bridgeOptions, camera: this.#cameraWanted });
+      // The same bridge as before the drop.
+      await this.startBridge({ video: this.#cameraWanted, videoSlots: this.#videoSlots });
     } catch (error) {
       this.#reportError(error);
     }
   }
 
+  #onTaken(message: string): void {
+    if (this.#taken) return;
+    this.#taken = true;
+    this.#resumePending = false;
+    this.#cameraWanted = false;
+    const pending = this.#pendingBridge;
+    this.#pendingBridge = null;
+    this.#teardownBridge(false);
+    this.#state = null;
+    this.#socket.close();
+    this.dispatchEvent(new CustomEvent('taken', { detail: { callId: this.#callId } }));
+    pending?.reject(new Error(message));
+  }
+
   #onSocketDisconnect(reason: string, code?: number, permanent?: boolean): void {
+    if (code === LEG_TAKEN_CLOSE) {
+      this.#onTaken(reason || 'call is taken by another operator');
+      return;
+    }
     const prevKind = this.#state?.state;
     const prevId = this.#state?.info?.id;
     const hadBridge = this.#peerConnection !== null;

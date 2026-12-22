@@ -1,15 +1,14 @@
 export declare interface BridgeOptions {
-    /**
-     * Negotiate video along with the audio. Nothing is captured yet: the camera stays off until
-     * `startCamera`, and the peers' video is shown once the call takes it. A bridge raised
-     * without it carries audio only, and video needs the bridge raised again.
-     */
+    /** Turn the camera on as soon as the bridge is up. */
     video?: boolean;
-    /** Turn the camera on as soon as the bridge is up. Implies `video`. */
+    /** The same as `video`. */
     camera?: boolean;
+    force?: boolean;
     /** How many cameras of other participants to take at once in a group call. One by default. */
     videoSlots?: number;
 }
+
+export declare type CallDirection = 'incoming' | 'outgoing';
 
 export declare class CallEndedError extends Error {
     readonly cause?: string;
@@ -23,15 +22,18 @@ export declare interface CallInfo {
     name: string;
 }
 
+export declare type CallLeg = 'none' | 'assistant' | 'operator';
+
 /** One of the calls the instance has right now. */
 export declare interface CallRecord {
     callId: string;
     state: Exclude<CallStateKind, 'idle'>;
-    direction: 'incoming' | 'outgoing';
+    direction: CallDirection;
     /** The chat id of the peer; the chat itself for a call in a group chat. */
     wid: string;
     /** The peer's phone number, when it is known. */
     phone?: string;
+    leg: CallLeg;
     /** Unix seconds. */
     startedAt: number;
     /** Unix seconds; absent until the call is answered. */
@@ -58,22 +60,17 @@ export declare class CallsConnection extends EventTarget {
     get calls(): CallRecord[];
     /** Whether a WebRTC bridge is up right now (not merely an active call on the server). */
     get hasAudioBridge(): boolean;
-    /** Whether the bridge that is up was raised with video. */
+    /** The same as `hasAudioBridge`. */
     get hasVideoBridge(): boolean;
     /** Whether our camera is being sent right now. */
     get cameraOn(): boolean;
-    /** The audio bridge alone. The same as `startBridge()` without options. */
+    /** The same as `startBridge()` without options. */
     startAudioBridge(): Promise<void>;
-    /**
-     * Raises the WebRTC bridge of the call: audio, and video when asked for (see
-     * `BridgeOptions`). Resolves once the server has answered.
-     */
+    /** Raises the WebRTC bridge of the call. Resolves once the server has answered. */
     startBridge(options?: BridgeOptions): Promise<void>;
     stopAudioBridge(): Promise<void>;
-    /**
-     * Turns the camera on and sends it into the call. Needs a bridge raised with video. The
-     * call itself is told separately, with `GreenApiVoipClient.startVideo`.
-     */
+    setCamera(on: boolean): Promise<void>;
+    /** Turns the camera on. The call is told separately, with `GreenApiVoipClient.startVideo`. */
     startCamera(): Promise<void>;
     /** Turns the camera off. The call is told separately, with `GreenApiVoipClient.stopVideo`. */
     stopCamera(): Promise<void>;
@@ -121,8 +118,8 @@ export declare interface CallsConnectionEventMap {
      */
     'local-stream-ready': CustomEvent<MediaStream>;
     /**
-     * What the call sends us, as one stream: the audio, and with a video bridge the picture of
-     * the first video slot. Fired once per track that joins the stream.
+     * What the call sends us, as one stream: the audio and the picture of the first video
+     * slot. Fired once per track that joins the stream.
      */
     'remote-stream-ready': CustomEvent<MediaStream>;
     /**
@@ -133,6 +130,10 @@ export declare interface CallsConnectionEventMap {
         slot: number;
         stream: MediaStream;
     }>;
+    'remote-video': CustomEvent<MediaStream>;
+    'camera-unavailable': CustomEvent<{
+        message: string;
+    }>;
     /**
      * The camera stopped on its own: unplugged, taken by another application, cut off by the
      * browser. The picture is no longer sent, but the call still believes the camera is on:
@@ -141,6 +142,9 @@ export declare interface CallsConnectionEventMap {
     'camera-ended': CustomEvent<undefined>;
     error: CustomEvent<{
         message: string;
+    }>;
+    taken: CustomEvent<{
+        callId?: string;
     }>;
 }
 
@@ -162,7 +166,7 @@ export declare interface CallState {
     reason?: string;
     /** This side of the call takes video: the peers' cameras can be shown. */
     video?: boolean;
-    /** How the picture is turned, in degrees, when the server tells it. */
+    /** Counterclockwise quarter turns (0..3) that put the peer's video upright. */
     videoOrientation?: number;
     /**
      * A peer has turned its camera on while this side takes no video. `acceptVideo` starts
@@ -173,12 +177,54 @@ export declare interface CallState {
 
 export declare type CallStateKind = 'idle' | 'inc-call' | 'out-call' | 'on-call';
 
+export declare interface CallsWatcher {
+    addEventListener<K extends keyof CallsWatcherEventMap>(type: K, listener: (event: CallsWatcherEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void;
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+    removeEventListener<K extends keyof CallsWatcherEventMap>(type: K, listener: (event: CallsWatcherEventMap[K]) => void, options?: boolean | EventListenerOptions): void;
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+}
+
+export declare class CallsWatcher extends EventTarget {
+    #private;
+    constructor(list: () => Promise<CallRecord[]>, intervalMs: number);
+    get calls(): CallRecord[];
+    get running(): boolean;
+    stop(): void;
+}
+
+export declare interface CallsWatcherEventMap {
+    change: CustomEvent<{
+        calls: CallRecord[];
+    }>;
+    added: CustomEvent<{
+        call: CallRecord;
+    }>;
+    updated: CustomEvent<{
+        call: CallRecord;
+    }>;
+    ended: CustomEvent<{
+        callId: string;
+    }>;
+    error: CustomEvent<{
+        error: unknown;
+        stopped: boolean;
+    }>;
+}
+
 /** A short readable phrase for the reason a call ended: `hungup` -> `hung up`. Empty without a reason. */
 export declare function describeCallEnd(cause?: string): string;
 
 export declare interface DialOptions {
     /** Start the call with the camera on. Needs video calls in the instance's plan. */
     video?: boolean;
+}
+
+export declare class GreenApiError extends Error {
+    readonly method: string;
+    readonly status: number;
+    readonly body: string;
+    constructor(method: string, status: number, body: string);
+    get reason(): string;
 }
 
 declare class GreenApiRestClient {
@@ -197,7 +243,8 @@ declare class GreenApiRestClient {
 export declare class GreenApiVoipClient {
     #private;
     constructor(options: GreenApiVoipClientOptions);
-    getCallState(): Promise<CallState>;
+    getCallState(): Promise<InstanceCallsState>;
+    listCalls(): Promise<CallRecord[]>;
     getIceServers(): Promise<RTCIceServer[]>;
     /**
      * Starts a call to a chat: `12345678`, a group chat `-123456789012345`, or a phone number
@@ -206,7 +253,7 @@ export declare class GreenApiVoipClient {
      * call. An instance allowed several calls at once can dial again while a call is running.
      */
     dial(chatId: string, options?: DialOptions): Promise<string>;
-    /** Tells the call that our camera is on. The picture itself comes from `startCamera`. */
+    /** Tells the call that our camera is on. The picture itself comes from `setCamera`. */
     startVideo(callId?: string): Promise<void>;
     /** Starts taking the video of the peers without turning our own camera on. */
     acceptVideo(callId?: string): Promise<void>;
@@ -221,13 +268,22 @@ export declare class GreenApiVoipClient {
      * the whole list. With a `callId` it carries that one call — its state and its bridge — and
      * closes itself when the call ends: one such connection per call run at the same time.
      */
-    connectCalls(callId?: string): CallsConnection;
+    connectCalls(target?: string | {
+        callId?: string;
+    }): CallsConnection;
+    watchCalls(options?: {
+        intervalMs?: number;
+    }): CallsWatcher;
 }
 
 export declare interface GreenApiVoipClientOptions {
     idInstance: string;
     apiTokenInstance: string;
     apiUrl: string;
+}
+
+export declare interface InstanceCallsState extends CallState {
+    calls?: CallRecord[];
 }
 
 /**

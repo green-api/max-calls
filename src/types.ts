@@ -7,15 +7,20 @@ export interface CallInfo {
   name: string;
 }
 
+export type CallLeg = 'none' | 'assistant' | 'operator';
+
+export type CallDirection = 'incoming' | 'outgoing';
+
 /** One of the calls the instance has right now. */
 export interface CallRecord {
   callId: string;
   state: Exclude<CallStateKind, 'idle'>;
-  direction: 'incoming' | 'outgoing';
+  direction: CallDirection;
   /** The chat id of the peer; the chat itself for a call in a group chat. */
   wid: string;
   /** The peer's phone number, when it is known. */
   phone?: string;
+  leg: CallLeg;
   /** Unix seconds. */
   startedAt: number;
   /** Unix seconds; absent until the call is answered. */
@@ -43,7 +48,7 @@ export interface CallState {
   reason?: string;
   /** This side of the call takes video: the peers' cameras can be shown. */
   video?: boolean;
-  /** How the picture is turned, in degrees, when the server tells it. */
+  /** Counterclockwise quarter turns (0..3) that put the peer's video upright. */
   videoOrientation?: number;
   /**
    * A peer has turned its camera on while this side takes no video. `acceptVideo` starts
@@ -52,20 +57,21 @@ export interface CallState {
   videoRequested?: boolean;
 }
 
+export interface InstanceCallsState extends CallState {
+  calls?: CallRecord[];
+}
+
 export interface DialOptions {
   /** Start the call with the camera on. Needs video calls in the instance's plan. */
   video?: boolean;
 }
 
 export interface BridgeOptions {
-  /**
-   * Negotiate video along with the audio. Nothing is captured yet: the camera stays off until
-   * `startCamera`, and the peers' video is shown once the call takes it. A bridge raised
-   * without it carries audio only, and video needs the bridge raised again.
-   */
+  /** Turn the camera on as soon as the bridge is up. */
   video?: boolean;
-  /** Turn the camera on as soon as the bridge is up. Implies `video`. */
+  /** The same as `video`. */
   camera?: boolean;
+  force?: boolean;
   /** How many cameras of other participants to take at once in a group call. One by default. */
   videoSlots?: number;
 }

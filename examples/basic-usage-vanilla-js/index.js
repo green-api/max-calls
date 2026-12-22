@@ -92,10 +92,6 @@ const videoRow = $('videoRow');
 const remoteVideo = $('remoteVideo');
 const localVideo = $('localVideo');
 
-// Every bridge of this example is raised with video. It costs nothing while no camera is on,
-// and the camera can then be turned on, or the peer's video shown, without raising it again.
-const VIDEO_BRIDGE = { video: true };
-
 let client = null;
 let calls = null;
 let call = null;
@@ -135,7 +131,7 @@ function refreshVideo() {
   const talking = state?.state === 'on-call';
   const cameraOn = Boolean(call?.cameraOn);
 
-  show(cameraButton, talking && Boolean(call?.hasVideoBridge));
+  show(cameraButton, talking && Boolean(call?.hasAudioBridge));
   cameraButton.textContent = cameraOn ? 'Camera off' : 'Camera on';
   show(acceptVideoButton, talking && Boolean(state?.videoRequested));
   show(videoRow, Boolean(state?.video) || cameraOn);
@@ -189,7 +185,12 @@ function dropCall(target = call) {
 
 function carryCall(callId) {
   dropCall();
-  const target = client.connectCalls(callId);
+  const target = client.connectCalls({ callId });
+  let cameraRefused = false;
+  const dropVideo = () => {
+    cameraRefused = false;
+    client.stopVideo(callId).catch((error) => log('error: stopVideo:', error.message));
+  };
   call = target;
 
   target.addEventListener('error', (event) => log('error: call:', event.detail.message));
@@ -199,7 +200,18 @@ function carryCall(callId) {
 
   target.addEventListener('state', (event) => {
     log('state:', event.detail);
+    if (cameraRefused && event.detail.state === 'on-call') dropVideo();
     render();
+  });
+  target.addEventListener('taken', () => {
+    log('call: taken by another operator');
+    dropCall(target);
+  });
+  target.addEventListener('camera-unavailable', (event) => {
+    log('camera: unavailable:', event.detail.message);
+    if (target.state?.state === 'on-call') dropVideo();
+    else cameraRefused = true;
+    refreshVideo();
   });
 
   target.addEventListener('end-call', (event) => {
@@ -319,7 +331,7 @@ async function thenBridge(action, actionErrorPrefix, bridgeOptions) {
 $('dialButton').addEventListener('click', () => {
   const video = $('dialVideo').checked;
 
-  thenBridge(() => client.dial(dialChatId(), { video }), 'dial', { ...VIDEO_BRIDGE, camera: video });
+  thenBridge(() => client.dial(dialChatId(), { video }), 'dial', { video });
 });
 
 // An incoming call is answered with the camera off, whatever the caller started it with: the
@@ -329,7 +341,7 @@ $('acceptButton').addEventListener('click', () => {
   if (!callId) return;
   ringing.delete(callId);
 
-  thenBridge(() => client.accept(callId).then(() => callId), 'accept', VIDEO_BRIDGE);
+  thenBridge(() => client.accept(callId).then(() => callId), 'accept');
 });
 
 // The camera is two things at once: the picture, which the bridge sends, and the word to the
@@ -340,11 +352,11 @@ cameraButton.addEventListener('click', async () => {
   cameraButton.disabled = true;
   try {
     if (target.cameraOn) {
-      await target.stopCamera();
+      await target.setCamera(false);
       await client.stopVideo(target.callId);
       log('camera: off');
     } else {
-      await target.startCamera();
+      await target.setCamera(true);
       await client.startVideo(target.callId);
       log('camera: on');
     }
@@ -371,7 +383,7 @@ connectMediaButton.addEventListener('click', async () => {
   if (!target) return;
   connectMediaButton.disabled = true;
   try {
-    await target.startBridge(VIDEO_BRIDGE);
+    await target.startBridge();
     log('audio bridge: joined manually');
   } catch (error) {
     log('error: connectMedia:', error.message);

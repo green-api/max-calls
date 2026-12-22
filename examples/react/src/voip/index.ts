@@ -7,15 +7,6 @@ import {
 } from '@green-api/max-api-calls-client-js';
 
 /**
- * How every bridge of this app is raised: with video.
- *
- * It costs nothing while no camera is on, and it is what lets the camera be turned on, or the
- * peer's video be shown, in the middle of a call: a bridge raised for audio alone would have
- * to be raised again for that, and the call would go silent while it was.
- */
-export const VIDEO_BRIDGE: BridgeOptions = { video: true };
-
-/**
  * The client and the calls connection for the whole app.
  *
  * The library takes the credentials in its constructor, so the client cannot exist before
@@ -154,13 +145,13 @@ export function setMicrophoneMuted(muted: boolean): boolean {
 }
 
 export interface CameraState {
-  /** Whether the bridge that is up can carry video at all. */
+  /** Whether a bridge is up to put the camera on. */
   available: boolean;
   on: boolean;
 }
 
 export function getCameraState(): CameraState {
-  return { available: Boolean(call?.hasVideoBridge), on: Boolean(call?.cameraOn) };
+  return { available: Boolean(call?.hasAudioBridge), on: Boolean(call?.cameraOn) };
 }
 
 const cameraListeners = new Set<(state: CameraState) => void>();
@@ -197,11 +188,11 @@ export async function setCameraOn(on: boolean): Promise<boolean> {
   }
 
   try {
+    await target.setCamera(on);
+
     if (on) {
-      await target.startCamera();
       await api.startVideo(target.callId);
     } else {
-      await target.stopCamera();
       await api.stopVideo(target.callId);
     }
   } finally {
@@ -280,6 +271,33 @@ function rememberStreams(target: CallsConnection): void {
     }
   });
 
+  let cameraRefused = false;
+  const dropVideo = (): void => {
+    cameraRefused = false;
+    void client?.stopVideo(target.callId).catch(() => undefined);
+    publishCamera();
+  };
+
+  target.addEventListener('camera-unavailable', () => {
+    if (target !== call) {
+      return;
+    }
+
+    if (target.state?.state === 'on-call') {
+      dropVideo();
+    } else {
+      cameraRefused = true;
+    }
+  });
+
+  target.addEventListener('state', () => {
+    if (target === call && cameraRefused && target.state?.state === 'on-call') {
+      dropVideo();
+    }
+  });
+
+  target.addEventListener('taken', () => dropCall(target));
+
   target.addEventListener('end-call', () => queueMicrotask(() => dropCall(target)));
 }
 
@@ -303,12 +321,12 @@ function dropCall(target = call): void {
   publishCall();
 }
 
-export async function carryCall(callId: string, options = VIDEO_BRIDGE): Promise<void> {
+export async function carryCall(callId: string, options: BridgeOptions = {}): Promise<void> {
   const api = getClient();
 
   dropCall();
 
-  const target = api.connectCalls(callId);
+  const target = api.connectCalls({ callId });
 
   call = target;
   rememberStreams(target);
@@ -317,9 +335,11 @@ export async function carryCall(callId: string, options = VIDEO_BRIDGE): Promise
   try {
     await target.startBridge(options);
   } catch (error) {
+    const replaced = call !== target;
+
     dropCall(target);
 
-    if (!(error instanceof CallEndedError)) {
+    if (!replaced && !(error instanceof CallEndedError)) {
       void api.hangUp(callId).catch(() => undefined);
     }
 
