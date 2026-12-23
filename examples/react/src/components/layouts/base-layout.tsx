@@ -1,6 +1,6 @@
 import { FC, useEffect, useState } from 'react';
 
-import { CallInfo, CallsConnection } from '@green-api/max-api-calls-client-js';
+import { CallInfo, CallsConnection } from '@green-api/max-calls';
 import { Layout } from 'antd';
 import { Outlet, useNavigate } from 'react-router-dom';
 

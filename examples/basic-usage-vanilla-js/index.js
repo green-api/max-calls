@@ -3,7 +3,7 @@ import {
   GreenApiVoipClient,
   describeCallEnd,
   phoneToChatId,
-} from '@green-api/max-api-calls-client-js';
+} from '@green-api/max-calls';
 
 import { installNetworkLogging } from './network-log.js';
 

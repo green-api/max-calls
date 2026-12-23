@@ -16,7 +16,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@green-api/max-api-calls-client-js': resolve(__dirname, '../../src/index.ts'),
+      '@green-api/max-calls': resolve(__dirname, '../../src/index.ts'),
     },
   },
 });

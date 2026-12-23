@@ -1,4 +1,4 @@
-import { CallEndedError } from '@green-api/max-api-calls-client-js';
+import { CallEndedError } from '@green-api/max-calls';
 import { CloseRounded, Phone } from '@mui/icons-material';
 import { notification } from 'antd';
 

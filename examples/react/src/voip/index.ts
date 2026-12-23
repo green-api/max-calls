@@ -4,7 +4,7 @@ import {
   CallsConnection,
   GreenApiVoipClient,
   GreenApiVoipClientOptions,
-} from '@green-api/max-api-calls-client-js';
+} from '@green-api/max-calls';
 
 /**
  * The client and the calls connection for the whole app.

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { CallsConnection } from '@green-api/max-api-calls-client-js';
+import { CallsConnection } from '@green-api/max-calls';
 
 import { getCall, onCallChange } from 'voip';
 

@@ -13,7 +13,7 @@
 
 ## Introduction  
 
-If you are reading this, you probably want to know how to integrate voice calls through MAX using the `max-api-calls-client-js` library. Great! You've come to the right place. In this guide, you'll learn:
+If you are reading this, you probably want to know how to integrate voice calls through MAX using the `@green-api/max-calls` library. Great! You've come to the right place. In this guide, you'll learn:
 
 * How to start integrating voice calls from scratch.
 * And much more.
@@ -22,7 +22,7 @@ This guide will also cover topics such as common errors and how to resolve them,
 
 ## The free resources to help you understand JavaScript better  
 
-Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `max-api-calls-client-js`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
+Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `@green-api/max-calls`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
 
 If you're not familiar with JavaScript but would like to learn, here are a few resources to get you started:  
 
@@ -264,7 +264,7 @@ By following these steps, you can either set up a simple, framework-less web app
 
 ### Creating your instance  
 
-Now that you have configured the browser environment and installed `max-api-calls-client.js`, you're almost ready to start writing code! The next step is to create a Green API instance on the GreenAPI website.
+Now that you have configured the browser environment and installed `@green-api/max-calls`, you're almost ready to start writing code! The next step is to create a Green API instance on the GreenAPI website.
 
 Creating an instance is straightforward. The steps are as follows:
 
@@ -300,7 +300,7 @@ In this section, we'll guide you through the process of creating the main file f
 First, let's create a new JavaScript file, `main.js` (or `main.ts` if you're using TypeScript), which will serve as the entry point for our integration.
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-calls';
 
 // Replace with your actual instance details
 const client = new GreenApiVoipClient({

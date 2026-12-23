@@ -1,6 +1,6 @@
 import { FC, useEffect, useMemo } from 'react';
 
-import { CallInfo } from '@green-api/max-api-calls-client-js';
+import { CallInfo } from '@green-api/max-calls';
 import { Call, CallEnd } from '@mui/icons-material';
 import { Button } from 'antd';
 

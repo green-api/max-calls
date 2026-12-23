@@ -1,5 +1,5 @@
 {
-  "name": "@green-api/max-api-calls-client-js",
+  "name": "@green-api/max-calls",
   "version": "2.0.0",
   "description": "Browser library for MAX calls through GREEN-API",
   "keywords": [

@@ -1,6 +1,6 @@
 import { FC, useEffect, useMemo, useState } from 'react';
 
-import { CallState, describeCallEnd } from '@green-api/max-api-calls-client-js';
+import { CallState, describeCallEnd } from '@green-api/max-calls';
 import { CallEnd, Mic, MicOff, Videocam, VideocamOff } from '@mui/icons-material';
 import { Button, notification } from 'antd';
 import { Navigate } from 'react-router-dom';

@@ -1,4 +1,4 @@
-# max-api-calls-client Library for JavaScript
+# @green-api/max-calls - звонки MAX для JavaScript
 
 ![](https://img.shields.io/badge/license-MIT-green)
 
@@ -92,11 +92,11 @@ npm run dev
 Библиотека работает и в сборке, и на обычной браузерной странице.
 
 ```shell
-npm i @green-api/max-api-calls-client-js
+npm i @green-api/max-calls
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-calls';
 ```
 
 ## Как пользоваться
@@ -108,7 +108,7 @@ import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
 ### Открыть соединение
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-calls';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',

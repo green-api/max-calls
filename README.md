@@ -1,4 +1,4 @@
-# max-api-calls-client Library for JavaScript
+# @green-api/max-calls - MAX calls for JavaScript
 
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -96,11 +96,11 @@ get it wrong:
 The library works both in a bundled app and in a plain browser page.
 
 ```shell
-npm i @green-api/max-api-calls-client-js
+npm i @green-api/max-calls
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-calls';
 ```
 
 ## Using it
@@ -112,7 +112,7 @@ reports the call state, announces incoming calls, and carries the WebRTC audio.
 ### Opening the connection
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/max-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/max-calls';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',
